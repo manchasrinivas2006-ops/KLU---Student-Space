@@ -14,3 +14,5 @@ services:
         value: "3.14.10"
       - key: NODE_VERSION
         value: "24.22.1"
+      - key: KL_ST_AUTH_STARTS_PER_MINUTE
+        value: "120"

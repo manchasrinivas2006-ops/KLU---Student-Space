@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { makeSnapshot, parseSnapshot, normalizeSnapshot } from '../src/record-snapshot.mjs';
 import { attendancePolicy } from '../src/attendance-policy.mjs';
-import { summarizeAttendance, formatNumber } from '../src/calculations.mjs';
+import { assessmentRows, summarizeAttendance, summarizeInternals } from '../src/calculations.mjs';
 import { scheduleEntriesForDay } from '../src/timetable.mjs';
 const period = { academic_year: '2026-2027', semester: 'Odd Sem' };
 const fixture = () => ({
@@ -62,4 +62,27 @@ test('manual spreadsheet rows populate the same dashboard format', async () => {
   assert.equal(result.timetable.entries[0].period_count, 2);
   assert.equal(result.data.courses[0].marks[0].obtained_marks, '8');
   assert.throws(() => snapshotFromRows({ ...values, attendance: 'bad' }), /expected 4/);
+});
+
+test('importing records preserves evaluation weights, negative mark handling and the exact 85% target', () => {
+  const exported = fixture();
+  const [course] = exported.data.courses;
+  course.plan = {
+    complete: true, internal_weightage: '10', components: [
+      { name: 'Quiz', maximum_marks: '10', weightage: '5' },
+      { name: 'Lab', maximum_marks: '10', weightage: '5' },
+    ],
+  };
+  course.marks.push({ assessment_name: 'Lab', obtained_marks: '-1', weighted_marks: '-1' });
+  exported.data.attendance = [exported.data.attendance[0]];
+  const imported = parseSnapshot(JSON.stringify(makeSnapshot(exported)));
+  const [importedCourse] = imported.data.courses;
+  const rows = assessmentRows(importedCourse);
+  assert.equal(rows.find((row) => row.name === 'Lab').weighted, null);
+  assert.deepEqual(summarizeInternals(rows, importedCourse.plan), summarizeInternals(assessmentRows(course), course.plan));
+
+  const summarize = ({ data, timetable, profile }) => summarizeAttendance(data, '85', attendancePolicy(profile), timetable);
+  const attendance = summarize(imported).overall;
+  assert.equal(attendance?.onTarget, true);
+  assert.deepEqual(attendance, summarize(exported).overall);
 });

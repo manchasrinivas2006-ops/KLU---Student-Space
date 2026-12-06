@@ -45,6 +45,12 @@ class RenderDeploymentTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(f'<h1>{heading}</h1>', result.text)
                     self.assertNotIn('location', result.headers)
             self.assertEqual((await client.head('/tools')).status_code, 200)
+            workspace = await client.get('/app/')
+            self.assertEqual(workspace.headers['cache-control'], 'no-store')
+            self.assertEqual(workspace.headers['referrer-policy'], 'no-referrer')
+            for directive in ("default-src 'self'", "form-action 'none'", "frame-ancestors 'none'"):
+                self.assertIn(directive, workspace.headers['content-security-policy'])
+            self.assertNotIn('set-cookie', workspace.headers)
             asset = await client.get('/assets/app.js')
             self.assertEqual(asset.status_code, 200)
             self.assertIn('javascript', asset.headers['content-type'])
@@ -67,6 +73,7 @@ class RenderDeploymentTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn('set-cookie', response.headers)
 
             contract.pop('version')
+            contract.pop('officialErp')
             for endpoint in contract.values():
                 with self.subTest(path=endpoint['path']):
                     response = await client.request(endpoint['method'], endpoint['path'], headers={
@@ -80,6 +87,32 @@ class RenderDeploymentTests(unittest.IsolatedAsyncioTestCase):
                 response = await client.get(path, headers={'Accept': 'text/html'})
                 self.assertEqual(response.status_code, 404)
                 self.assertEqual(response.json(), {'detail': 'Not Found'})
+
+    async def test_sign_in_redirect_is_fixed_cookie_free_and_rate_limited(self):
+        endpoint = json.loads(CONTRACT.read_text(encoding='utf-8'))['officialErp']
+        async with self.client(**RENDER_ENV, KL_ST_AUTH_STARTS_PER_MINUTE='2') as client:
+            for seconds, forwarded in ((100, '192.0.2.10'), (101, '192.0.2.20'), (102, '192.0.2.30'), (160, '192.0.2.10')):
+                with self.subTest(seconds=seconds), patch('backend.deployment.monotonic', return_value=seconds):
+                    response = await client.request(endpoint['method'], endpoint['path'], headers={
+                        'X-Forwarded-For': forwarded, 'X-Forwarded-Proto': 'http',
+                    }, params={'redirect': 'https://other.example/'})
+                    self.assertNotIn('set-cookie', response.headers)
+                    self.assertEqual(response.headers['cache-control'], 'no-store')
+                    self.assertEqual(response.headers['referrer-policy'], 'no-referrer')
+                    if seconds == 102:
+                        self.assertEqual(response.status_code, 429)
+                        self.assertEqual(response.headers['retry-after'], '58')
+                        self.assertNotIn('location', response.headers)
+                        self.assertEqual((await client.get('/health')).status_code, 200)
+                    else:
+                        self.assertEqual(response.status_code, 303)
+                        self.assertEqual(response.headers['location'], 'https://newerp.kluniversity.in/')
+            self.assertEqual((await client.post(endpoint['path'])).status_code, 404)
+
+    def test_invalid_sign_in_limit_fails_at_startup(self):
+        for value in ('invalid', '0', '-1'):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'KL_ST_AUTH_STARTS_PER_MINUTE'):
+                self.client(**RENDER_ENV, KL_ST_AUTH_STARTS_PER_MINUTE=value)
 
     async def test_exact_render_host_and_optional_custom_host_are_trusted(self):
         async with self.client(**RENDER_ENV, KL_ST_TRUSTED_HOSTS='students.example') as client:
@@ -95,5 +128,5 @@ class RenderDeploymentTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict('os.environ', {**RENDER_ENV, 'PORT': '9876'}, clear=True), \
                 patch('backend.deployment.uvicorn.run') as start:
             run()
-        start.assert_called_once_with(create_render_app, factory=True, host='0.0.0.0', port=9876,
+        start.assert_called_once_with(create_render_app, factory=True, host='0.0.0.0', port=9876, workers=1,
                                       access_log=False, proxy_headers=False)

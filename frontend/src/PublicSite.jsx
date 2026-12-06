@@ -145,7 +145,7 @@ const faqs = [
   ['Does KLU ST store my ERP password?', 'The frontend does not write an ERP password to localStorage. Depending on the configured approved sign-in mode, credentials are submitted to the approved ERP directly or relayed to the local backend for that request.'],
   ['Where are academic records stored?', 'The application displays retrieved records in the active app session. The local backend maintains session-scoped data in memory; the project does not configure a public academic-record database.'],
   ['Does KLU ST show advertisements?', 'Not by default. Advertising requires an explicit build configuration, real Google publisher and slot identifiers, Google approval, and an affirmative advertising choice.'],
-  ['Can I use the private ERP app on a public deployment?', 'The bundled backend is loopback-only and is not intended to expose ERP access publicly. Do not deploy or connect ERP integration to a public service without appropriate university authorization and a separately reviewed security design.'],
+  ['How do I sign in on the hosted site?', 'Open Student Workspace and sign in on the official university ERP website. To use the KLU ST dashboard, import records from the local app or enter your own. Live data access on the hosted site requires a university-authorized integration.'],
   ['What if an official record appears wrong?', 'Use the official university channel to request a review. KLU ST cannot change ERP records or decide academic outcomes.'],
 ];
 
@@ -158,7 +158,7 @@ function readConsent() {
   }
 }
 
-function SiteHeader({ localErp }) {
+function SiteHeader() {
   return <header className="public-header">
     <a className="public-brand" href="/" aria-label="KLU ST home"><span className="public-brand-mark">K.</span>
       <span>KLU ST<small>STUDENT SPACE</small></span></a>
@@ -166,7 +166,7 @@ function SiteHeader({ localErp }) {
       <a href="/#features">Features</a><a href="/kl-timetable">Timetable</a>
       <a href="/guides">Guides</a><a href="/tools">Tools</a><a href="/about">About</a>
     </nav>
-    <a className="public-button primary header-sign-in" href="/app">{localErp ? 'Sign in' : 'Student workspace'}</a>
+    <a className="public-button primary header-sign-in" href="/app">Student Workspace</a>
   </header>;
 }
 
@@ -203,7 +203,7 @@ function ConsentChoices({ enabled, open, onChoose, onClose }) {
   </section>;
 }
 
-function HomePage({ consent, adsAllowed, localErp }) {
+function HomePage({ consent, adsAllowed }) {
   return <div className="public-content">
     <section className="public-hero">
       <div className="hero-orb" aria-hidden="true" />
@@ -231,7 +231,7 @@ function HomePage({ consent, adsAllowed, localErp }) {
         <article className="feature-card wide-feature"><div><span className="feature-icon lavender" aria-hidden="true">↗</span>
           <p className="public-kicker">04 · LOOK AHEAD</p><h3>Academic performance, at a glance</h3>
           <p>Review your academic period, course evaluation plans, attendance and upcoming schedule by importing your own academic records, or locally after signing in through an approved ERP integration. Private student records are not published on public pages or included in advertising parameters.</p></div>
-          <a className="feature-cta" href="/app">{localErp ? 'Continue to sign in' : 'Open student workspace'} <span aria-hidden="true">→</span></a></article>
+          <a className="feature-cta" href="/app">Continue to sign in <span aria-hidden="true">→</span></a></article>
       </div>
     </section>
     <section className="home-resource-section" aria-labelledby="student-resources-title">
@@ -286,7 +286,7 @@ function PrivacyPage() {
     <section><h2>Independent service and data controller</h2><p>KLU ST is an independent student application and is not the official KL University website. A public contact for the maintainer has not yet been configured. The site host and network providers may process connection data such as an IP address and request time under their own policies.</p></section>
     <section><h2>Public pages and calculator inputs</h2><p>Public calculator and planner values are processed in the browser. The current tools do not submit those values to an application API, create a student account, or save the calculations to localStorage. Inputs remain in the open page until it is closed or refreshed. Do not enter identifying or confidential information into a public tool.</p></section>
     <section><h2>Imported academic records</h2><p>The hosted student workspace reads academic JSON files only in browser memory. It does not upload these records, save them in browser storage or send them to advertisements. Records clear on refresh, closing the tab, or choosing Clear records. Import only your own records. Downloaded JSON files are your responsibility and should be kept private.</p></section>
-    <section><h2>ERP sign-in and academic records</h2><p>The private application is served at <code>/app</code> and requires an active sign-in for academic API endpoints. Depending on the integration approved and configured by the operator, sign-in details go directly to the approved university endpoint or are relayed through the local backend for that sign-in request. The frontend does not save ERP passwords in localStorage.</p>
+    <section><h2>ERP sign-in and academic records</h2><p>The hosted Student Workspace opens the official university ERP for sign-in. Academic records imported or entered on the hosted site stay in the open tab and clear on refresh. In an approved local integration, sign-in details go to the approved university endpoint directly or through the local backend for that request. The frontend does not save ERP passwords in localStorage.</p>
       <p>In relay mode, the local backend associates the session with a random HttpOnly, SameSite=Strict cookie, marked Secure when the request uses HTTPS. The documented session limits are 30 minutes idle and four hours maximum. The backend keeps session and academic data in memory, not in a configured public student-record database. The frontend holds returned academic data in active application state and clears it on logout, expiry or application reset. Do not use this private integration on a public host without university authorization and a separately assessed deployment.</p>
       <p>In direct mode, credentials and CAPTCHA information are submitted to the configured approved provider; the application’s local API does not receive those fields. The provider may set its own cookies under its own policy. Never share credentials, CAPTCHA or MFA codes with the project maintainer.</p></section>
     <section><h2>Local browser storage and cookies</h2><p>The private app stores presentation preferences, selected page, sidebar state and attendance target in localStorage. It does not store the ERP password there. Relay-mode session association uses the HttpOnly cookie described above; JavaScript cannot read its value. This public site stores an optional advertising choice in localStorage if advertising is enabled. No public calculator values are retained by the application.</p></section>
@@ -364,7 +364,7 @@ function Breadcrumbs({ route }) {
   </nav>;
 }
 
-export function PublicSite({ path, localErp = false }) {
+export function PublicSite({ path }) {
   const route = normalizePath(path);
   const [consent, setConsent] = useState(null);
   const [consentOpen, setConsentOpen] = useState(false);
@@ -389,7 +389,7 @@ export function PublicSite({ path, localErp = false }) {
 
   const notFound = !Object.hasOwn(PUBLIC_PAGES, route);
   let page;
-  if (route === '/') page = <HomePage consent={consent} adsAllowed={adsAllowed} localErp={localErp} />;
+  if (route === '/') page = <HomePage consent={consent} adsAllowed={adsAllowed} />;
   else if (route.startsWith('/kl-') && Object.hasOwn(PUBLIC_PAGES, route)) page = <PublicLandingPage path={route} />;
   else if (route === '/about') page = <AboutPage />;
   else if (route === '/contact') page = <ContactPage />;
@@ -404,7 +404,7 @@ export function PublicSite({ path, localErp = false }) {
 
   return <div className="public-site">
     <a className="skip-link" href="#main-content">Skip to content</a>
-    <SiteHeader localErp={localErp} />
+    <SiteHeader />
     <main id="main-content" className="public-main"><Breadcrumbs route={route} />{page}</main>
     <SiteFooter adsAllowed={ADSENSE_CONFIG.enabled && adsAllowed} onPrivacyChoices={() => setConsentOpen(true)} />
     {ADSENSE_CONFIG.enabled && adsAllowed && consent === null && !consentOpen && <aside className="consent-nudge" aria-label="Advertising choice">

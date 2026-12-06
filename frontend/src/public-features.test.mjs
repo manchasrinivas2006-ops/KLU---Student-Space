@@ -132,6 +132,22 @@ test('public bundle boundaries keep private ERP code out of the public app entry
   assert.doesNotMatch(adCode, /student_id|attendance|academic_year|session_cookie/i);
 });
 
+test('hosted and local sign-in share the layout and dashboard without sharing credential fields', async () => {
+  const [site, hosted, local] = await Promise.all([
+    readFile(sourcePath('./PublicSite.jsx'), 'utf8'),
+    readFile(sourcePath('./PublicWorkspace.jsx'), 'utf8'),
+    readFile(sourcePath('./PrivateApp.jsx'), 'utf8'),
+  ]);
+  assert.match(site, /href="\/app">Student Workspace</);
+  for (const page of [hosted, local]) {
+    assert.match(page, /<SignInLayout\b/);
+    assert.match(page, /<Dashboard\b/);
+  }
+  assert.match(hosted, /Sign in to official ERP/);
+  assert.match(hosted, /API\.officialErp\.path/);
+  assert.doesNotMatch(hosted, /ApprovedSignIn|type="password"|API\.login\b/);
+});
+
 test('public policy states independent status, local tool handling, and advertising choices', async () => {
   const page = await readFile(sourcePath('./PublicSite.jsx'), 'utf8');
   assert.match(page, /not operated, endorsed or authorized by KL University/i);

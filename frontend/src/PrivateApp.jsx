@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApprovedSignIn } from './ApprovedSignIn.jsx';
+import { SignInLayout } from './SignInLayout.jsx';
 import { Dashboard } from './Dashboard.jsx';
 import API from './api-contract.json';
 import { api } from './api.mjs';
@@ -402,27 +403,17 @@ export function PrivateApp() {
     onLogout={logout} onRetryModule={retryModule} onRetryProfile={loadProfile} />;
 
   return (
-    <main>
-      <header>
-        <div className="heading">
-          <h1>KLU ST</h1>
-          <button type="button" className="secondary" onClick={logout} disabled={!!busy || !canLogout}>
-            Logout
-          </button>
-        </div>
-        <p className="session" role="status">{statusError || notice || session.message}</p>
-      </header>
-
-      {!connected && (
-        <ApprovedSignIn session={session} reachable={reachable} busy={!!busy} pending={pending}
-          statusUnavailable={!!statusError || session.api_version !== API.version}
-          onRefresh={refreshChallenge} onSubmit={submitApproved} />
-      )}
+    <SignInLayout status={statusError || notice || session.message} action={
+      <button type="button" className="secondary" onClick={logout} disabled={!!busy || !canLogout}>Logout</button>
+    }>
+      <ApprovedSignIn session={session} reachable={reachable} busy={!!busy} pending={pending}
+        statusUnavailable={!!statusError || session.api_version !== API.version}
+        onRefresh={refreshChallenge} onSubmit={submitApproved} />
 
       {!!busy && <p role="status" className="loading"><span aria-hidden="true" />{busy}</p>}
       {!!error && <p role="alert" className="error">{error}</p>}
 
-    </main>
+    </SignInLayout>
   );
 }
 

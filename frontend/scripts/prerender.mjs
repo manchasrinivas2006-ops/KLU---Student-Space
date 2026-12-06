@@ -35,7 +35,7 @@ function applyMetadata(html, path, privatePage = false, guideArticles = []) {
   const metadata = privatePage
     ? {
       title: 'Student sign-in · KLU ST',
-      description: 'Use the local KLU ST app for ERP sign-in, or explore public calculators and student guides.',
+      description: 'Sign in through the official university ERP or open your records in the KLU ST dashboard.',
       robots: 'noindex, nofollow',
       notFound: false,
     }

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Dashboard } from './Dashboard.jsx';
+import { SignInLayout } from './SignInLayout.jsx';
+import API from './api-contract.json';
 import { getPublicHealth } from './api.mjs';
 import { downloadSnapshot, parseSnapshot, snapshotFromRows, SNAPSHOT_MAX_BYTES } from './record-snapshot.mjs';
-import './public.css';
+
+const erpSignIn = import.meta.env.MODE === 'render' ? API.officialErp.path : 'https://newerp.kluniversity.in/';
 
 const template = {
   format: 'klu-st-academic-records', version: 1, captured_at: null,
@@ -16,7 +19,7 @@ const manualDefaults = { year: '2026-2027', semester: 'Odd Sem', department: '',
 function ManualRecords({ onOpen }) {
   const [values, setValues] = useState(manualDefaults);
   const set = (key, value) => setValues(current => ({ ...current, [key]: value }));
-  return <form onSubmit={event => { event.preventDefault(); onOpen(values); }}>
+  return <form className="records-form" onSubmit={event => { event.preventDefault(); onOpen(values); }}>
     <div className="public-field"><label htmlFor="manual-year">Academic year</label><input id="manual-year" required value={values.year} onChange={event => set('year', event.target.value)} /></div>
     <div className="public-field"><label htmlFor="manual-sem">Semester</label><select id="manual-sem" value={values.semester} onChange={event => set('semester', event.target.value)}>{['Odd Sem','Even Sem','Summer Sem','Term 3'].map(v => <option key={v}>{v}</option>)}</select></div>
     <div className="public-field"><label htmlFor="manual-campus">Campus (e.g. KLVZA)</label><input id="manual-campus" value={values.campus} onChange={event => set('campus', event.target.value)} /></div>
@@ -63,7 +66,7 @@ export function PublicWorkspace() {
   }
   function chooseFile() { if (!reading) fileInput.current?.click(); }
   function closeRecords() { if (reading) return; setSnapshot(null); setRaw(''); setError(''); }
-  const input = <input ref={fileInput} className="sr-only" type="file" accept=".json,application/json"
+  const input = <input ref={fileInput} type="file" accept=".json,application/json" hidden
     aria-label="Select academic records JSON" onChange={importFile} disabled={reading} />;
   if (snapshot) {
     const { data, timetable, profile, captured_at } = snapshot;
@@ -78,39 +81,39 @@ export function PublicWorkspace() {
       onYear={() => {}} onSemester={() => {}} onReloadFilters={chooseFile}
       onRetryModule={chooseFile} onRetryProfile={chooseFile} onLogout={closeRecords} /></>;
   }
-  return <div className="public-site"><main className="public-main">
-    <div className="public-content prose-page">
-      <header className="public-page-heading"><h1>Your student workspace</h1>
-        <p>Open your timetable, attendance and internal marks in one private dashboard.</p>
-      </header>
-      <p>Sign in directly at the official university ERP to view your records. You can import an academic-record JSON file from KLU ST's local app or enter your own records. No ERP password is requested on this website.</p>
-      <div className="hero-actions">
-        <button className="public-button primary" type="button" onClick={chooseFile} disabled={reading}>{reading ? 'Opening…' : 'Import academic records'}</button>
-        <button className="public-button secondary" type="button" onClick={() => { setEditing(v => !v); setError(''); }}>{editing ? 'Close editor' : 'Enter records manually'}</button>
-        <a className="public-button secondary" href="https://newerp.kluniversity.in/" target="_blank" rel="noopener noreferrer">Open official ERP</a>
+  return <SignInLayout>
+    <section className="sign-in" aria-labelledby="student-sign-in">
+      <h2 id="student-sign-in">Student sign-in</h2>
+      <p className="session">Enter your university credentials on the official ERP website.</p>
+      <a className="login-submit" href={erpSignIn} target="_blank" rel="noopener noreferrer">Sign in to official ERP</a>
+      <p className="session">To open the KLU ST dashboard, import a records file from the local app or enter your records. Imported data stays in this tab and clears on refresh.</p>
+      <div className="records-actions">
+        <button className="secondary" type="button" onClick={chooseFile} disabled={reading}>{reading ? 'Opening…' : 'Import academic records'}</button>
+        <button className="secondary" type="button" aria-expanded={editing} onClick={() => { setEditing(v => !v); setError(''); }}>{editing ? 'Close editor' : 'Enter records manually'}</button>
       </div>
       {input}
-      {editing && <section>
-        <h2>Enter your academic records</h2>
-        <ManualRecords onOpen={values => {
-          try { setSnapshot(snapshotFromRows(values)); setEditing(false); setError(''); }
-          catch (problem) { setError(problem.message); }
-        }} />
-        <details><summary>Advanced JSON editor</summary><p>Paste your record JSON or edit the example template. Replace example values with your own records before opening. For detailed internals and timetables, use the export from the local application.</p>
-        <div className="hero-actions">
-          <button className="public-button secondary" type="button" onClick={() => setRaw(JSON.stringify(template, null, 2))}>Load example template</button>
-          <button className="public-button secondary" type="button" onClick={() => downloadSnapshot(template, 'klu-st-example.json')}>Download example</button>
+      {serviceUnavailable && <p role="status" className="session">The public service check failed. You can still open or enter records in this tab.</p>}
+    </section>
+    {editing && <section className="sign-in records-editor">
+      <h2>Enter your academic records</h2>
+      <ManualRecords onOpen={values => {
+        try { setSnapshot(snapshotFromRows(values)); setEditing(false); setError(''); }
+        catch (problem) { setError(problem.message); }
+      }} />
+      <details>
+        <summary>Advanced JSON editor</summary><p>Paste your record JSON or edit the example template. Replace example values with your own records before opening. For detailed internals and timetables, use the export from the local application.</p>
+        <div className="records-actions">
+          <button className="secondary" type="button" onClick={() => setRaw(JSON.stringify(template, null, 2))}>Load example template</button>
+          <button className="secondary" type="button" onClick={() => downloadSnapshot(template, 'klu-st-example.json')}>Download example</button>
         </div>
         <label htmlFor="academic-json">Academic records JSON</label>
-        <textarea id="academic-json" rows={12} value={raw} onChange={event => setRaw(event.target.value)}
-          style={{ display: 'block', width: '100%', boxSizing: 'border-box', fontFamily: 'monospace', margin: '12px 0' }} />
-        <button className="public-button primary" type="button" onClick={() => load(raw)} disabled={!raw.trim()}>Open dashboard</button></details>
-      </section>}
-      {error && <p role="alert" className="error">{error}</p>}
-      {serviceUnavailable && <p role="status">The public service check failed. You can still open or enter records in this tab.</p>}
-      <p>Records are processed only in this open browser tab, not uploaded to a server or saved by the website. Closing or refreshing the tab clears them. Imported records are not live ERP data; import a fresh copy for updates.</p>
-      <div className="hero-actions"><a className="public-button secondary" href="/tools">Explore free tools</a>
-        <a className="public-button secondary" href="/guides">Read student guides</a></div>
-    </div>
-  </main></div>;
+        <textarea id="academic-json" rows={12} value={raw} onChange={event => setRaw(event.target.value)} />
+        <button type="button" onClick={() => load(raw)} disabled={!raw.trim()}>Open dashboard</button>
+      </details>
+    </section>}
+    {error && <p role="alert" className="error">{error}</p>}
+    <nav className="records-actions workspace-links session" aria-label="Public resources">
+      <a href="/tools">Explore free tools</a><a href="/guides">Read student guides</a>
+    </nav>
+  </SignInLayout>;
 }

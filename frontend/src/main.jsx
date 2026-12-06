@@ -25,7 +25,7 @@ async function start() {
     : (await import('./PublicSite.jsx')).PublicSite;
   const element = privateRoute
     ? <RouteComponent />
-    : <RouteComponent path={path} localErp={localErp} />;
+    : <RouteComponent path={path} />;
   const root = import.meta.hot?.data.root ?? createRoot(rootElement);
   root.render(element);
   if (import.meta.hot) import.meta.hot.dispose((data) => { data.root = root; });
