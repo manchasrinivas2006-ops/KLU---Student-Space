@@ -1,0 +1,16 @@
+{
+  "version": 3,
+  "status": { "path": "/api/status", "method": "GET" },
+  "connect": { "path": "/api/connect", "method": "POST" },
+  "loginRefresh": { "path": "/api/login/refresh", "method": "POST" },
+  "captcha": { "path": "/api/captcha", "method": "GET" },
+  "login": { "path": "/api/login", "method": "POST" },
+  "filters": { "path": "/api/filters", "method": "GET" },
+  "selectYear": { "path": "/api/filters", "method": "POST" },
+  "dashboardInternals": { "path": "/api/dashboard/internals", "method": "POST" },
+  "evaluationPlans": { "path": "/api/dashboard/evaluation-plans", "method": "POST" },
+  "profile": { "path": "/api/profile", "method": "GET" },
+  "attendance": { "path": "/api/attendance", "method": "POST" },
+  "timetable": { "path": "/api/timetable", "method": "POST" },
+  "logout": { "path": "/api/logout", "method": "POST" }
+}

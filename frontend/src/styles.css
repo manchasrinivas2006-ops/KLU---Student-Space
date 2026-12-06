@@ -1,0 +1,210 @@
+:root {
+  font-family: Geist, Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color: #f8fafc;
+  background: #080b14;
+  color-scheme: dark;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --page-bg: #080b14;
+  --surface: #111827;
+  --surface-raised: #1a2235;
+  --border: rgb(148 163 184 / 12%);
+  --text: #f8fafc;
+  --text-secondary: #94a3b8;
+  --violet: #8b5cf6;
+  --violet-bright: #a78bfa;
+  --sky: #38bdf8;
+  --danger: #fb7185;
+}
+
+* { box-sizing: border-box; }
+html { min-width: 320px; min-height: 100%; background: var(--page-bg); }
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  color: var(--text);
+  background:
+    radial-gradient(ellipse at 50% -30%, rgb(99 102 241 / 13%), transparent 42rem),
+    var(--page-bg);
+}
+button, input, select { font: inherit; }
+button, select { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid #a78bfa;
+  outline-offset: 3px;
+}
+
+body > #root > main:not(.dashboard) {
+  width: min(580px, calc(100% - 32px));
+  margin: clamp(26px, 8vh, 78px) auto;
+  color: #f8fafc;
+  animation: sign-in-arrive 360ms ease-out both;
+}
+body > #root > main:not(.dashboard) > header {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+body > #root > main:not(.dashboard) .heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+body > #root > main:not(.dashboard) h1 {
+  margin: 0;
+  font-size: clamp(1.9rem, 6vw, 2.7rem);
+  font-weight: 720;
+  letter-spacing: -.065em;
+}
+body > #root > main:not(.dashboard) h2 {
+  margin: 0 0 18px;
+  font-size: 1.22rem;
+  letter-spacing: -.035em;
+}
+body > #root > main:not(.dashboard) .session {
+  margin: 11px 0;
+  color: #94a3b8;
+  font-size: .88rem;
+  line-height: 1.55;
+}
+body > #root > main:not(.dashboard) .sign-in {
+  position: relative;
+  overflow: hidden;
+  margin-top: 21px;
+  padding: clamp(21px, 5vw, 34px);
+  border: 1px solid rgb(148 163 184 / 15%);
+  border-radius: 22px;
+  background:
+    radial-gradient(ellipse at 100% 0%, rgb(139 92 246 / 13%), transparent 23rem),
+    linear-gradient(145deg, rgb(26 34 53 / 96%), rgb(17 24 39 / 98%) 65%);
+  box-shadow: 0 24px 70px rgb(0 0 0 / 30%), inset 0 1px rgb(255 255 255 / 3%);
+}
+body > #root > main:not(.dashboard) .sign-in h2 {
+  font-size: 1.48rem;
+  letter-spacing: -.045em;
+}
+body > #root > main:not(.dashboard) form.credential-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+body > #root > main:not(.dashboard) label {
+  display: grid;
+  gap: 7px;
+  color: #cbd5e1;
+  font-size: .79rem;
+  font-weight: 590;
+}
+body > #root > main:not(.dashboard) input,
+body > #root > main:not(.dashboard) select {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid rgb(148 163 184 / 18%);
+  border-radius: 11px;
+  color: #f8fafc;
+  background: #0c1220;
+  transition: border-color 200ms ease, box-shadow 200ms ease, background 200ms ease;
+}
+body > #root > main:not(.dashboard) input:hover,
+body > #root > main:not(.dashboard) select:hover { border-color: rgb(167 139 250 / 42%); }
+body > #root > main:not(.dashboard) input:focus,
+body > #root > main:not(.dashboard) select:focus {
+  border-color: #8b5cf6;
+  background: #0e1525;
+  box-shadow: 0 0 0 3px rgb(139 92 246 / 16%);
+}
+body > #root > main:not(.dashboard) button {
+  min-height: 43px;
+  padding: 9px 14px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  color: #fff;
+  background: linear-gradient(120deg, #7c3aed, #6366f1 62%, #4f83eb);
+  box-shadow: 0 7px 18px rgb(99 102 241 / 18%);
+  font-size: .8rem;
+  font-weight: 680;
+  cursor: pointer;
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease, background 180ms ease;
+}
+body > #root > main:not(.dashboard) button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 9px 24px rgb(99 102 241 / 30%);
+}
+body > #root > main:not(.dashboard) button:active:not(:disabled) { transform: scale(.98); }
+body > #root > main:not(.dashboard) button.secondary {
+  color: #dbe4f3;
+  border-color: rgb(148 163 184 / 17%);
+  background: linear-gradient(145deg, #1a2235, #151d2d);
+  box-shadow: none;
+}
+body > #root > main:not(.dashboard) button.secondary:hover:not(:disabled) {
+  border-color: rgb(167 139 250 / 50%);
+  background: #202a41;
+  box-shadow: 0 0 18px rgb(139 92 246 / 10%);
+}
+body > #root > main:not(.dashboard) button:disabled,
+body > #root > main:not(.dashboard) input:disabled,
+body > #root > main:not(.dashboard) select:disabled { opacity: .53; cursor: default; }
+body > #root > main:not(.dashboard) .password-field { display: grid; gap: 7px; }
+body > #root > main:not(.dashboard) .password-control,
+body > #root > main:not(.dashboard) .challenge { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+body > #root > main:not(.dashboard) .password-control input { flex: 1 1 8rem; }
+body > #root > main:not(.dashboard) .challenge { grid-column: 1 / -1; }
+body > #root > main:not(.dashboard) .challenge img {
+  object-fit: contain;
+  border: 1px solid rgb(148 163 184 / 18%);
+  border-radius: 9px;
+  background: #0c1220;
+}
+body > #root > main:not(.dashboard) .captcha-status {
+  display: grid;
+  place-items: center;
+  min-width: 132px;
+  min-height: 50px;
+  padding: 6px;
+  border: 1px dashed rgb(148 163 184 / 24%);
+  border-radius: 9px;
+  color: #94a3b8;
+  font-size: .75rem;
+}
+body > #root > main:not(.dashboard) .login-submit { grid-column: 1 / -1; justify-self: start; min-width: 150px; }
+body > #root > main:not(.dashboard) .loading { display: flex; align-items: center; gap: 9px; color: #94a3b8; font-size: .82rem; }
+body > #root > main:not(.dashboard) .loading span {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgb(148 163 184 / 22%);
+  border-top-color: #a78bfa;
+  border-radius: 50%;
+  animation: spin .8s linear infinite;
+}
+body > #root > main:not(.dashboard) .error { color: #fb7185; font-size: .82rem; line-height: 1.55; }
+body > #root > main:not(.dashboard) iframe {
+  width: 100%;
+  min-height: 480px;
+  margin-top: 16px;
+  border: 1px solid rgb(148 163 184 / 18%);
+  border-radius: 14px;
+  background: #111827;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes sign-in-arrive {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (max-width: 620px) {
+  body > #root > main:not(.dashboard) { width: min(100% - 24px, 580px); margin-top: 30px; }
+  body > #root > main:not(.dashboard) form.credential-form { grid-template-columns: 1fr; gap: 14px; }
+  body > #root > main:not(.dashboard) .challenge { grid-column: auto; }
+  body > #root > main:not(.dashboard) .login-submit { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body > #root > main:not(.dashboard),
+  body > #root > main:not(.dashboard) .loading span { animation: none; }
+  *, *::before, *::after { scroll-behavior: auto !important; }
+}
