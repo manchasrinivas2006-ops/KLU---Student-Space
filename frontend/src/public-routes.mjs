@@ -83,14 +83,14 @@ export function isPublicRoute(path) {
   return Object.hasOwn(PUBLIC_PAGES, normalizePath(path));
 }
 
-export function publicOrigin(value, setting = 'VITE_PUBLIC_SITE_URL') {
+export function publicOrigin(value) {
   const text = String(value ?? '').trim();
   if (!text) return '';
   let url;
-  try { url = new URL(text); } catch { throw new Error(`${setting} must be a valid HTTPS origin.`); }
+  try { url = new URL(text); } catch { throw new Error(`VITE_PUBLIC_SITE_URL must be a valid HTTPS origin.`); }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash
     || !['', '/'].includes(url.pathname)) {
-    throw new Error(`${setting} must be an HTTPS origin without a path, query, or fragment.`);
+    throw new Error(`VITE_PUBLIC_SITE_URL must be an HTTPS origin without a path, query, or fragment.`);
   }
   return url.origin;
 }

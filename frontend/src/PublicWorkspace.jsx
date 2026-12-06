@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Dashboard } from './Dashboard.jsx';
+import { getPublicHealth } from './api.mjs';
 import { downloadSnapshot, parseSnapshot, snapshotFromRows, SNAPSHOT_MAX_BYTES } from './record-snapshot.mjs';
 import './public.css';
 
@@ -36,7 +37,16 @@ export function PublicWorkspace() {
   const [raw, setRaw] = useState('');
   const [editing, setEditing] = useState(false);
   const [reading, setReading] = useState(false);
+  const [serviceUnavailable, setServiceUnavailable] = useState(false);
   const fileInput = useRef(null);
+  useEffect(() => {
+    if (import.meta.env.MODE !== 'render') return;
+    const controller = new AbortController();
+    getPublicHealth({ signal: controller.signal }).catch(() => {
+      if (!controller.signal.aborted) setServiceUnavailable(true);
+    });
+    return () => controller.abort();
+  }, []);
   function load(text) {
     try { setSnapshot(parseSnapshot(text)); setError(''); setRaw(''); setEditing(false); }
     catch (problem) { setError(problem.message); }
@@ -97,6 +107,7 @@ export function PublicWorkspace() {
         <button className="public-button primary" type="button" onClick={() => load(raw)} disabled={!raw.trim()}>Open dashboard</button></details>
       </section>}
       {error && <p role="alert" className="error">{error}</p>}
+      {serviceUnavailable && <p role="status">The public service check failed. You can still open or enter records in this tab.</p>}
       <p>Records are processed only in this open browser tab, not uploaded to a server or saved by the website. Closing or refreshing the tab clears them. Imported records are not live ERP data; import a fresh copy for updates.</p>
       <div className="hero-actions"><a className="public-button secondary" href="/tools">Explore free tools</a>
         <a className="public-button secondary" href="/guides">Read student guides</a></div>

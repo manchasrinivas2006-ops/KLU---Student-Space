@@ -13,6 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from backend.__main__ import BACKEND_HOST, BACKEND_PORT
+from backend.main import PROVIDER_SETTINGS
 from backend.models import API_VERSION
 
 
@@ -119,9 +120,9 @@ def wait_for_backend(process, timeout=STARTUP_TIMEOUT, startup_lines=()):
             with urlopen(request, timeout=1) as response:
                 status = json.loads(response.read().decode('utf-8'))
             mode = status.get('mode')
-            if mode == 'unconfigured':
+            if mode == 'unconfigured' and any(os.environ.get(name, '').strip() for name in PROVIDER_SETTINGS):
                 raise StartupError(f"Backend configuration error: {_safe_provider_message(status.get('message'))}")
-            if mode not in {'relay', 'direct'}:
+            if mode not in {'relay', 'direct', 'unconfigured'}:
                 raise StartupError('Backend responded with an invalid provider status.')
             if status.get('api_version') != API_VERSION:
                 raise StartupError('Backend API version mismatch. Stop the stale backend and restart KLU ST.')
@@ -171,9 +172,9 @@ def main():
     vite_cli = frontend / 'node_modules' / 'vite' / 'bin' / 'vite.js'
     node = shutil.which('node')
     if Path(sys.prefix).resolve() == Path(sys.base_prefix).resolve():
-        raise SystemExit('Run start.bat so the backend uses the project .venv and its Playwright installation.')
+        raise SystemExit('Run dev.py with the Python interpreter in the project .venv.')
     if node is None or not vite_cli.is_file():
-        raise SystemExit('Install Node.js and run npm.cmd --prefix frontend ci before starting the app.')
+        raise SystemExit('Install Node.js and run npm --prefix frontend ci before starting the app.')
 
     for host, port in ((BACKEND_HOST, BACKEND_PORT), (FRONTEND_HOST, FRONTEND_PORT)):
         if port_is_open(host, port):

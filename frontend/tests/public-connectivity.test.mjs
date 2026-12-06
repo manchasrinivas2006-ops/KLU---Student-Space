@@ -4,35 +4,31 @@ import API from '../src/api-contract.json' with { type: 'json' };
 import { api, getPublicHealth } from '../src/api.mjs';
 import worker from '../worker.mjs';
 
-const backend = 'https://klu-student-space.onrender.com';
 const frontend = 'https://klu-student-space.manchasrinivas2006.workers.dev';
 
-test('public health uses the configured origin and sends no ERP headers or cookies', async (t) => {
+test('public health uses the relative API URL and sends no ERP headers or cookies', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ status: 'ok' }));
-  await getPublicHealth({ baseUrl: backend });
+  await getPublicHealth();
   assert.equal(fetch.mock.callCount(), 1);
   const [url, options] = fetch.mock.calls[0].arguments;
-  assert.equal(String(url), `${backend}/health`);
+  assert.equal(url, '/api/health');
   assert.equal(options.method, 'GET');
+  assert.equal(options.mode, 'same-origin');
   assert.equal(options.credentials, 'omit');
   assert.equal(options.redirect, 'error');
   assert.equal(options.headers, undefined);
 });
 
-test('public health rejects missing configuration, HTML, malformed JSON and HTTP errors', async (t) => {
+test('public health rejects HTML, malformed JSON and HTTP errors', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch');
-  await assert.rejects(getPublicHealth({ baseUrl: '' }), /URL is missing/);
-  await assert.rejects(getPublicHealth({ baseUrl: 'http://localhost:8000' }), /VITE_API_BASE_URL/);
-  assert.equal(fetch.mock.callCount(), 0);
-
   fetch.mock.mockImplementation(async () => new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } }));
-  await assert.rejects(getPublicHealth({ baseUrl: backend }), /invalid health response/);
+  await assert.rejects(getPublicHealth(), /invalid health response/);
   fetch.mock.mockImplementation(async () => new Response('{', { headers: { 'Content-Type': 'application/json' } }));
-  await assert.rejects(getPublicHealth({ baseUrl: backend }), SyntaxError);
+  await assert.rejects(getPublicHealth(), SyntaxError);
   fetch.mock.mockImplementation(async () => Response.json({ status: 'unavailable' }));
-  await assert.rejects(getPublicHealth({ baseUrl: backend }), /invalid health response/);
+  await assert.rejects(getPublicHealth(), /invalid health response/);
   fetch.mock.mockImplementation(async () => Response.json({ detail: 'Unavailable' }, { status: 503 }));
-  await assert.rejects(getPublicHealth({ baseUrl: backend }), /HTTP 503/);
+  await assert.rejects(getPublicHealth(), /HTTP 503/);
 });
 
 test('local ERP requests stay same-origin and retain the local guard header', async (t) => {

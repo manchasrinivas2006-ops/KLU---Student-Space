@@ -11,12 +11,14 @@ import {
 
 const frontendRoot = fileURLToPath(new URL('..', import.meta.url));
 const outputRoot = resolve(frontendRoot, 'dist');
-const environment = loadEnv('production', frontendRoot, 'VITE_');
+const mode = process.argv[2] ?? 'production';
+const environment = loadEnv(mode, frontendRoot, 'VITE_');
 const origin = publicOrigin(environment.VITE_PUBLIC_SITE_URL);
 const adsense = createAdSenseConfig(environment);
 const searchVerification = String(environment.VITE_GOOGLE_SITE_VERIFICATION ?? '').trim();
 const server = await createServer({
   root: frontendRoot,
+  mode,
   configFile: resolve(frontendRoot, 'vite.config.js'),
   server: { middlewareMode: true, hmr: false },
   appType: 'custom',

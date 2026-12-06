@@ -8,7 +8,7 @@ if (!rootElement) throw new Error('The application root element is missing.');
 
 const path = window.location.pathname.replace(/\/+$/, '') || '/';
 const privateRoute = path === '/app';
-const localErp = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
+const localErp = import.meta.env.MODE !== 'render' && ['127.0.0.1', 'localhost'].includes(window.location.hostname);
 if (privateRoute) {
   const robots = document.querySelector('meta[name="robots"]') ?? document.createElement('meta');
   robots.name = 'robots';

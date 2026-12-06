@@ -90,7 +90,7 @@ class PublicConnectivityTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=f'https://{RENDER_HOST}') as client:
             local_headers = {'Origin': 'http://localhost:5173', 'X-KL-ERP-Local': '1', 'Cookie': 'kl_erp_session=example'}
             for name, endpoint in endpoints.items():
-                if name in {'version', 'health'}:
+                if name in {'version', 'health', 'publicHealth'}:
                     continue
                 with self.subTest(route=name):
                     response = await client.request(endpoint['method'], endpoint['path'], headers=local_headers)

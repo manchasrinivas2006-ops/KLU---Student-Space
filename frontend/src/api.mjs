@@ -1,13 +1,10 @@
 import API from './api-contract.json' with { type: 'json' };
-import { publicOrigin } from './public-routes.mjs';
 
-export async function getPublicHealth({ baseUrl = import.meta.env?.VITE_API_BASE_URL, signal } = {}) {
-  const origin = publicOrigin(baseUrl, 'VITE_API_BASE_URL');
-  if (!origin) throw new Error('The public API URL is missing.');
-
-  const deadline = AbortSignal.timeout(75000);
-  const response = await fetch(new URL(API.health.path, origin), {
-    method: API.health.method,
+export async function getPublicHealth({ signal } = {}) {
+  const deadline = AbortSignal.timeout(15000);
+  const response = await fetch(API.publicHealth.path, {
+    method: API.publicHealth.method,
+    mode: 'same-origin',
     credentials: 'omit',
     redirect: 'error',
     cache: 'no-store',

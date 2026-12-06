@@ -7,8 +7,9 @@ from .browser import official
 from .klu_provider import create_provider
 from .main import (
     PROVIDER_FACTORY, PROVIDER_ORIGIN, PROVIDER_SETTINGS, PROVIDER_SUBMIT_URL,
-    create_app, create_public_app, missing_provider_settings,
+    create_app, missing_provider_settings,
 )
+from .web import create_public_app
 
 
 BACKEND_HOST = '127.0.0.1'

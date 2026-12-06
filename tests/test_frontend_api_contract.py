@@ -22,7 +22,7 @@ class FrontendApiContractTests(unittest.TestCase):
             for method in (route.methods or ())
         }
         for name, endpoint in contract.items():
-            if name == 'version':
+            if name in {'version', 'publicHealth'}:
                 continue
             with self.subTest(endpoint=name):
                 self.assertIn((endpoint['method'], endpoint['path']), registered)

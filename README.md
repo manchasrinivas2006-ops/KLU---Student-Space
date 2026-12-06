@@ -1,6 +1,6 @@
 # KLU ST — Student Space
 
-The app opens on a dedicated same-page ERP sign-in form. The default installation displays the form with its controls disabled and names the missing university-approved provider settings. The CAPTCHA area shows an availability message until that provider supplies a genuine challenge. Starting the default server creates no ERP session.
+KLU ST includes public calculators and guides, a browser-only academic workspace, and a local ERP integration. The default local launcher starts with ERP disabled. The Render service offers the public pages and workspace, including timetable, attendance and internal marks views populated from records the student imports or enters.
 
 When configured, each browser profile gets its own ERP adapter and session. FastAPI uses a random HttpOnly, SameSite cookie to associate API calls with that session. Session activity extends the 30-minute idle limit, and each session has a four-hour maximum lifetime. Background status polling leaves both limits in effect. Logout, expiry, and server shutdown close the adapter. On a shared browser profile, log out before another student signs in. The app keeps returned marks in React state.
 
@@ -15,13 +15,15 @@ python -m venv .venv
 npm.cmd --prefix frontend ci
 ```
 
-Start both services from that same terminal with one command.
+Start both local services from that terminal.
 
 ```powershell
-.\.venv\Scripts\python.exe dev.py
+.\start.bat
 ```
 
 Open `http://127.0.0.1:5173/`. The public landing page and tools are available without ERP sign-in. Open `http://127.0.0.1:5173/app` for the private ERP sign-in and dashboard. The launcher starts FastAPI from the active `.venv`, verifies the API contract version and checks that the authenticated internals, attendance, and timetable routes are registered before starting Vite. Startup failures are reported without printing backend logs. Press Ctrl+C in the launcher terminal to stop both services. Vite forwards `/api` from `127.0.0.1:5173` to FastAPI at `127.0.0.1:8000`.
+
+On Linux, run `python3 -m venv .venv`, then use `.venv/bin/python -m pip install -r requirements.txt`, `npm --prefix frontend ci`, and `.venv/bin/python dev.py`. For approved ERP use or local browser tests, also install Chromium and its system libraries with `.venv/bin/python -m playwright install --with-deps chromium`. On Windows, the Chromium install in the setup above is needed for approved ERP use and browser tests. [Playwright browser installation](https://playwright.dev/python/docs/browsers)
 
 The local frontend and FastAPI share the route/method contract in `frontend/src/api-contract.json`. `/api/status` reports the contract version; if a frontend detects an older backend, it blocks academic requests and asks for a controlled restart rather than showing a misleading connected dashboard. A restart ends in-memory ERP sessions, so do not stop an active session until its owner is ready to sign in again.
 
@@ -90,7 +92,7 @@ Use the following PowerShell settings once KL University has authorized this app
 $env:KL_ERP_APPROVED_LOGIN_ORIGIN = 'https://newerp.kluniversity.in'
 $env:KL_ERP_APPROVED_SUBMIT_URL = 'https://newerp.kluniversity.in/index.php?r=site%2Flogin'
 $env:KL_ERP_APPROVED_ADAPTER_FACTORY = 'backend.klu_provider:create_provider'
-.\.venv\Scripts\python.exe dev.py
+.\start.bat
 ```
 
 `GET /api/status` names missing or invalid configuration. The API requires `X-KL-ERP-Local: 1`. The loopback backend loads the ERP login HTML, checks its action against `KL_ERP_APPROVED_SUBMIT_URL`, and uses the same in-memory ERP cookie jar for the CAPTCHA, refresh, MFA requirement check, and credential submission. The app relays the PNG to the browser without caching and limits each challenge to five minutes locally. ERP may expire it sooner.
@@ -115,42 +117,48 @@ Run the checks from the project root.
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests
 npm.cmd --prefix frontend test
-npm.cmd --prefix frontend run build
+npm.cmd --prefix frontend run build:render
 ```
 
 ## Public website and deployment
 
 The public routes are `/`, `/kl-timetable`, `/kl-internals-calculator`, `/kl-attendance-calculator`, `/kl-ltps-calculator`, `/kl-period-timings`, `/about`, `/contact`, `/privacy-policy`, `/terms-and-conditions`, `/disclaimer`, `/faq`, `/guides`, and `/tools`. The production build prerenders public pages with canonical and social metadata, JSON-LD, and breadcrumbs. It also generates `sitemap.xml`, `robots.txt`, and a custom `404.html`. The build writes `ads.txt` when AdSense is enabled with a valid publisher and slot. The public `/app` page opens a browser-only workspace for student-provided academic JSON records. It carries `noindex, nofollow`, never sends records to the backend, and does not request ERP credentials. On localhost, `/app` opens the private sign-in flow through the Vite proxy.
 
-### Render
+### Deploy the single Render Web Service
 
-Use the repository root, with `pip install -r requirements.txt` as the build command and the following start command.
+1. Push the project changes to the GitHub branch linked to Render. In Render, create a **Blueprint** from that repository and branch using the root `render.yaml`. The Blueprint describes one free Python Web Service named `klu-student-space`. If that service already exists, confirm the Blueprint preview targets the existing service and apply it, or enter the equivalent settings below in the existing service's dashboard. [Render Blueprint setup](https://render.com/docs/infrastructure-as-code)
+2. For manual setup, use the **Python 3** runtime and leave **Root Directory** blank so Render builds from the repository root. Set `PYTHON_VERSION=3.14.10` and `NODE_VERSION=24.22.1`. Set **Health Check Path** to `/health`.
+3. Use the following build command. It installs the public server dependencies and builds the React frontend into `frontend/dist`.
 
 ```sh
-uvicorn backend.__main__:create_app_from_environment --factory --host 0.0.0.0 --port "$PORT" --no-proxy-headers --no-access-log
+python -m pip install -r requirements-render.txt && npm --prefix frontend ci --include=dev && VITE_PUBLIC_SITE_URL="${VITE_PUBLIC_SITE_URL:-$RENDER_EXTERNAL_URL}" npm --prefix frontend run build:render
 ```
 
-Set the health check path to `/health`. Render supplies `PORT`, `RENDER=true` and `RENDER_EXTERNAL_HOSTNAME` automatically. Set these service variables.
+Use this start command and deploy.
 
-```dotenv
-KL_ST_PUBLIC_ORIGIN=https://klu-student-space.manchasrinivas2006.workers.dev
-KL_ST_TRUSTED_HOSTS=klu-student-space.onrender.com
+```sh
+python -m backend.deployment
 ```
 
-`KL_ST_PUBLIC_ORIGIN` is required and must be the exact HTTPS frontend origin. `KL_ST_TRUSTED_HOSTS` is optional on Render because the code falls back to `RENDER_EXTERNAL_HOSTNAME`. It accepts a comma-separated list of exact hostnames, with `localhost` and `127.0.0.1` retained. The public factory serves only `GET /health` and limits CORS to the configured origin on that route. Keep `KL_ERP_APPROVED_*` settings and ERP credentials on your local machine. The Render app starts without ERP routes, a provider, browser credentials or student sessions.
+Render provides `PORT`, `RENDER`, `RENDER_EXTERNAL_HOSTNAME`, and `RENDER_EXTERNAL_URL`. The start command listens on `0.0.0.0:$PORT` on Render and accepts the assigned hostname. The build uses the assigned HTTPS URL for canonical links and the sitemap. With a custom domain, set `KL_ST_TRUSTED_HOSTS` to its exact hostname and `VITE_PUBLIC_SITE_URL` to its HTTPS origin, then rebuild. The old split-deployment variables `KL_ST_PUBLIC_ORIGIN` and `VITE_API_BASE_URL` can be removed from the Render service. [Render environment variables](https://render.com/docs/environment-variables)
 
-### Cloudflare Workers
+FastAPI serves pages, assets and the public API on one origin. `/health` and `/api/health` return `{"status":"ok"}`. Refreshing `/app`, `/tools`, or `/guides` serves the matching page. Unknown page URLs receive the site's 404 page, and unknown API paths receive a JSON 404.
 
-In Workers Builds set the root directory to `frontend`, build command to `npm run build`, and deploy command to `npx wrangler deploy`. `frontend/.env.production` supplies the following public Vite build variables. If you configure them in the dashboard, use Workers Builds variables so they are present during `npm run build`.
+Render terminates HTTPS and redirects HTTP requests at its edge. The public service has no ERP routes or session cookies and Uvicorn access logging is disabled. Keep `KL_ERP_APPROVED_*` settings on your local machine and configure them only after university authorization. Local ERP cookies are host-only, `HttpOnly` and `SameSite=Strict`. The local app sets `Secure` on HTTPS, including when it clears the cookie. Passwords are handled in memory for the sign-in request and are never stored by the app. [Render TLS](https://render.com/docs/tls)
 
-```dotenv
-VITE_API_BASE_URL=https://klu-student-space.onrender.com
-VITE_PUBLIC_SITE_URL=https://klu-student-space.manchasrinivas2006.workers.dev
+`requirements-render.txt` contains only the Python web dependencies. Node and npm are used during the build. The Render service needs no Playwright package, Chromium download, Linux browser libraries, database, or Docker image. Keep `.venv`, `node_modules`, `frontend/dist`, credentials, sensitive `.env` files, and downloaded record exports out of Git. The checked-in Vite production env file for the separate static build contains only a public URL.
+
+### Verify the Render build locally
+
+```powershell
+$env:VITE_PUBLIC_SITE_URL = 'https://klu-student-space.onrender.com'
+npm.cmd --prefix frontend ci --include=dev
+npm.cmd --prefix frontend run build:render
+.\.venv\Scripts\python.exe -m pip install -r requirements-render.txt
+.\.venv\Scripts\python.exe -m backend.deployment
 ```
 
-The frontend fetches `${VITE_API_BASE_URL}/health` directly. The Worker serves prerendered pages from `dist` and returns JSON 404 responses for `/api` and `/api/*`. `VITE_PUBLIC_SITE_URL` is the origin used for canonical links, sitemap entries, social metadata and structured data. Set `VITE_GOOGLE_SITE_VERIFICATION` at build time only when you have a genuine token. See [SEO.md](./SEO.md) for Search Console setup.
-
-After deploying, verify that the Render `/health` returns `{"status":"ok"}`, that it sends the Cloudflare origin in `Access-Control-Allow-Origin` when requested from that origin, and that the public `/app` supports opening and clearing an academic JSON snapshot. ERP paths should return 404 on both deployments. Check `/sitemap.xml` and the canonical links on the Cloudflare site.
+Open `http://127.0.0.1:10000`. On Linux, use `npm` and `.venv/bin/python` and set the build variable with `export VITE_PUBLIC_SITE_URL=https://klu-student-space.onrender.com`. Check `/health` and `/api/health` for JSON, `/api/captcha` for a JSON 404, and `/app` for the record workspace. Verify that `/tools` opens after a refresh and `/sitemap.xml` uses the Render domain. Repeat those checks on `https://klu-student-space.onrender.com` after deployment. [Search Console and sitemap setup](./SEO.md)
 
 ## Optional Google AdSense setup
 
@@ -173,4 +181,4 @@ After those requirements are actually met, configure `VITE_ADSENSE_ENABLED=true`
 
 ### Public record workspace
 
-The public dashboard uses imported records, not live ERP authentication. From the local dashboard after loading the academic period, choose **Export records (JSON)**. Transfer your own file to the device where you want to view the public workspace, open `/app`, and choose **Import academic records**. Alternatively, the public workspace offers spreadsheet-style manual entry and an editable JSON example for entering your own academic data. The file format is versioned, limited to 2 MB and validated against an allowlist; student name and credentials are not exported. Imported records are held in memory only, are cleared on refresh or Clear records, and are never transmitted to the public backend. To update, import a new file. The example is fictional. Live ERP authentication on a public deployment still requires a university-authorized integration. No Render environment changes are needed for this dashboard.
+The public dashboard uses student-provided records. After loading an academic period in the authorized local dashboard, choose **Export records (JSON)**. Transfer your file to the device where you want to view the public workspace, open `/app`, and choose **Import academic records**. You can also enter records through the spreadsheet-style editor or the editable JSON example. Files are validated against a versioned schema with a 2 MB limit. Exports omit student names and credentials. Imported records stay in memory in the open tab, clear on refresh or **Clear records**, and never go to the public backend. Import a fresh file when your records change.

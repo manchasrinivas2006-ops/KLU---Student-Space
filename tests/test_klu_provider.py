@@ -274,3 +274,21 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             response = await client.post('/api/login', json={'password': 'fixture-invalid-request'})
             self.assertEqual(response.status_code, 422)
             self.assertNotIn('fixture-invalid-request', response.text)
+
+    async def test_https_connection_and_logout_use_secure_host_only_session_cookies(self):
+        auth = MockErp().authentication()
+        app = create_app(lambda: KluErpAdapter(auth), approved_login_origin=ORIGIN,
+                         approved_submit_url=ORIGIN + ACTION, relayed_login=True)
+        client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='https://localhost', headers=LOCAL_HEADER)
+        async with app.router.lifespan_context(app), client:
+            connect = await client.post('/api/connect')
+            self.assertEqual(connect.status_code, 200)
+            logout = await client.post('/api/logout')
+            self.assertEqual(logout.status_code, 200)
+            for response in (connect, logout):
+                cookie = response.headers['set-cookie'].lower()
+                for attribute in ('; httponly', '; secure', '; samesite=strict', '; path=/'):
+                    self.assertIn(attribute, cookie)
+                self.assertNotIn('; domain=', cookie)
+                self.assertEqual(response.headers['cache-control'], 'no-store')
+            self.assertNotIn('kl_erp_session', client.cookies)

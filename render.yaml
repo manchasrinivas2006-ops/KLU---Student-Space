@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: klu-student-space
+    runtime: python
+    plan: free
+    buildCommand: >-
+      python -m pip install -r requirements-render.txt &&
+      npm --prefix frontend ci --include=dev &&
+      VITE_PUBLIC_SITE_URL="${VITE_PUBLIC_SITE_URL:-$RENDER_EXTERNAL_URL}" npm --prefix frontend run build:render
+    startCommand: python -m backend.deployment
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.14.10"
+      - key: NODE_VERSION
+        value: "24.22.1"

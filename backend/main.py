@@ -1,5 +1,4 @@
 import asyncio
-import re
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -9,7 +8,6 @@ from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import HttpUrl, ValidationError
-from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .academic import AttendanceRecord, DashboardData, TimetableData, courses_from_marks
@@ -20,10 +18,10 @@ from .models import (
 )
 from .sessions import Sessions
 from .student_profile import AcademicProfile
+from .web import LOCAL_HOSTS, create_http_app, https_origin
 
 
 UI_ORIGINS = {'http://127.0.0.1:5173', 'http://localhost:5173'}
-LOCAL_HOSTS = ('127.0.0.1', 'localhost')
 SESSION_COOKIE = 'kl_erp_session'
 PROVIDER_FACTORY = 'KL_ERP_APPROVED_ADAPTER_FACTORY'
 PROVIDER_ORIGIN = 'KL_ERP_APPROVED_LOGIN_ORIGIN'
@@ -33,54 +31,6 @@ PROVIDER_SETTINGS = (PROVIDER_FACTORY, PROVIDER_ORIGIN, PROVIDER_SUBMIT_URL)
 
 def missing_provider_settings(names: list[str] | tuple[str, ...]) -> str:
     return f'Missing university-approved ERP settings. Set {", ".join(names)} before starting the backend.'
-
-
-def https_origin(url: HttpUrl) -> tuple[str | None, int | None] | None:
-    if url.scheme != 'https' or url.username is not None or url.password is not None or url.fragment is not None:
-        return None
-    return url.host, url.port
-
-
-def _http_app(*, lifespan=None) -> FastAPI:
-    api = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-
-    @api.get('/health')
-    async def health(response: Response):
-        response.headers['Cache-Control'] = 'no-store'
-        return {'status': 'ok'}
-
-    return api
-
-
-class HealthCORSMiddleware(CORSMiddleware):
-    async def __call__(self, scope, receive, send):
-        if scope['type'] == 'http' and scope['path'] == '/health':
-            await super().__call__(scope, receive, send)
-        else:
-            await self.app(scope, receive, send)
-
-
-def create_public_app(*, trusted_hosts: tuple[str, ...], frontend_origin: str) -> FastAPI:
-    host_label = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', re.IGNORECASE | re.ASCII)
-    if not trusted_hosts or any(
-        len(host) > 253 or not all(host_label.fullmatch(label) for label in host.split('.'))
-        for host in trusted_hosts
-    ):
-        raise ValueError('KL_ST_TRUSTED_HOSTS must contain comma-separated exact hostnames.')
-
-    try:
-        parsed = HttpUrl(frontend_origin)
-    except ValidationError:
-        raise ValueError('KL_ST_PUBLIC_ORIGIN must be an exact HTTPS origin.') from None
-    if (https_origin(parsed) is None or parsed.path != '/' or parsed.query is not None
-            or frontend_origin != str(parsed).removesuffix('/')):
-        raise ValueError('KL_ST_PUBLIC_ORIGIN must be an exact HTTPS origin without a trailing slash.')
-
-    # The public app registers only the health check and never initializes an ERP provider or session store.
-    api = _http_app()
-    api.add_middleware(HealthCORSMiddleware, allow_origins=[frontend_origin], allow_methods=['GET'])
-    api.add_middleware(TrustedHostMiddleware, allowed_hosts=[*LOCAL_HOSTS, *trusted_hosts], www_redirect=False)
-    return api
 
 
 async def read_provider_status(operation: Callable[[], Awaitable[SessionStatus]]) -> SessionStatus:
@@ -159,7 +109,7 @@ def create_app(
             await reaper
             await store.close()
 
-    api = _http_app(lifespan=lifespan)
+    api = create_http_app(lifespan=lifespan)
     api.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS, www_redirect=False)
 
     @api.middleware('http')

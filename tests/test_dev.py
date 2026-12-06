@@ -42,7 +42,7 @@ class ManagedProcess:
 
 
 class DevelopmentStartupTests(unittest.TestCase):
-    def test_backend_readiness_uses_local_header_and_requires_configured_provider(self):
+    def test_backend_readiness_uses_local_header(self):
         with patch('dev.urlopen', return_value=Response({'mode': 'relay', 'state': 'idle', 'api_version': dev.API_VERSION})) as open_url, \
                 patch('dev.verify_backend_routes') as verify_routes:
             status = dev.wait_for_backend(RunningProcess(), timeout=1)
@@ -51,6 +51,15 @@ class DevelopmentStartupTests(unittest.TestCase):
         self.assertEqual(status['mode'], 'relay')
         self.assertEqual(request.full_url, 'http://127.0.0.1:8000/api/status')
         self.assertEqual(request.get_header('X-kl-erp-local'), '1')
+        verify_routes.assert_called_once_with()
+
+    def test_backend_can_start_with_erp_disabled(self):
+        with patch.dict('os.environ', {}, clear=True), \
+                patch('dev.urlopen', return_value=Response({'mode': 'unconfigured', 'api_version': dev.API_VERSION})), \
+                patch('dev.verify_backend_routes') as verify_routes:
+            status = dev.wait_for_backend(RunningProcess(), timeout=1)
+
+        self.assertEqual(status['mode'], 'unconfigured')
         verify_routes.assert_called_once_with()
 
     def test_backend_api_version_mismatch_is_rejected(self):
@@ -86,7 +95,7 @@ class DevelopmentStartupTests(unittest.TestCase):
 
     def test_backend_configuration_error_is_sanitized(self):
         response = Response({'mode': 'unconfigured', 'message': 'CAPTCHA answer: private-value'})
-        with patch('dev.urlopen', return_value=response):
+        with patch('dev.urlopen', return_value=response), patch.dict('os.environ', {dev.PROVIDER_SETTINGS[0]: 'test:factory'}):
             with self.assertRaisesRegex(dev.StartupError, 'Check the KL_ERP_APPROVED_\\* settings'):
                 dev.wait_for_backend(RunningProcess(), timeout=1)
 

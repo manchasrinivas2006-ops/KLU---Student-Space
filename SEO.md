@@ -20,10 +20,10 @@ Use related search phrases in headings or explanations only when the page genuin
 
 ## Technical setup
 
-1. The production build reads `VITE_PUBLIC_SITE_URL` from `frontend/.env.production`, which sets the canonical origin to `https://klu-student-space.manchasrinivas2006.workers.dev`. For another deployment, set its exact HTTPS origin as a build variable. This value supplies canonical links, Open Graph URLs, sitemap entries, and structured data.
+1. The Render build takes `VITE_PUBLIC_SITE_URL` from the build environment, using the service's `RENDER_EXTERNAL_URL` by default. This HTTPS origin supplies canonical links, Open Graph URLs, sitemap entries, and structured data. The separate static build uses `frontend/.env.production`.
 2. Set `VITE_GOOGLE_SITE_VERIFICATION` only to the token supplied in the Google Search Console HTML-tag verification flow. Do not use a sample token. Alternatively, verify a Domain property with the DNS TXT record Google supplies; that method does not require the meta-tag variable.
 3. Run the production build and inspect the generated route HTML. Confirm titles, descriptions, canonical URLs, robots directives, social metadata, and JSON-LD contain the deployed host, not localhost.
-4. Deploy the contents of `frontend/dist` to an HTTPS static host. Configure that host to serve each generated route directory and to return `404.html` with an HTTP 404 status for unknown paths. Vite preview applies the same not-found status locally.
+4. The Render FastAPI service serves each generated route in `frontend/dist` and returns `404.html` with HTTP 404 for unknown page paths. See the [Render setup](./README.md#deploy-the-single-render-web-service).
 5. After DNS and TLS work, add the site as a Search Console property, complete Google's verification flow, and submit `https://your-domain.example/sitemap.xml`. Inspect important public URLs and request indexing where appropriate. A submitted sitemap is a discovery hint, not a guarantee of indexing.
 6. Keep `/app` out of the sitemap and preserve its `noindex, nofollow` response. The private ERP API remains protected by authentication; `robots.txt` is not an access-control mechanism.
 

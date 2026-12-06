@@ -1,6 +1,7 @@
 {
   "version": 3,
   "health": { "path": "/health", "method": "GET" },
+  "publicHealth": { "path": "/api/health", "method": "GET" },
   "status": { "path": "/api/status", "method": "GET" },
   "connect": { "path": "/api/connect", "method": "POST" },
   "loginRefresh": { "path": "/api/login/refresh", "method": "POST" },
