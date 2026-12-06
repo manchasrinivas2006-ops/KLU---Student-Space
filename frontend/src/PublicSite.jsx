@@ -158,7 +158,7 @@ function readConsent() {
   }
 }
 
-function SiteHeader() {
+function SiteHeader({ localErp }) {
   return <header className="public-header">
     <a className="public-brand" href="/" aria-label="KLU ST home"><span className="public-brand-mark">K.</span>
       <span>KLU ST<small>STUDENT SPACE</small></span></a>
@@ -166,7 +166,7 @@ function SiteHeader() {
       <a href="/#features">Features</a><a href="/kl-timetable">Timetable</a>
       <a href="/guides">Guides</a><a href="/tools">Tools</a><a href="/about">About</a>
     </nav>
-    <a className="public-button primary header-sign-in" href="/app">Sign in</a>
+    <a className="public-button primary header-sign-in" href="/app">{localErp ? 'Sign in' : 'ERP access'}</a>
   </header>;
 }
 
@@ -203,7 +203,7 @@ function ConsentChoices({ enabled, open, onChoose, onClose }) {
   </section>;
 }
 
-function HomePage({ consent, adsAllowed }) {
+function HomePage({ consent, adsAllowed, localErp }) {
   return <div className="public-content">
     <section className="public-hero">
       <div className="hero-orb" aria-hidden="true" />
@@ -231,7 +231,7 @@ function HomePage({ consent, adsAllowed }) {
         <article className="feature-card wide-feature"><div><span className="feature-icon lavender" aria-hidden="true">↗</span>
           <p className="public-kicker">04 · LOOK AHEAD</p><h3>Academic performance, at a glance</h3>
           <p>Review your academic period, course evaluation plans, attendance and upcoming schedule after signing in through an approved ERP integration. Private student records are not published on public pages or included in advertising parameters.</p></div>
-          <a className="feature-cta" href="/app">Continue to sign in <span aria-hidden="true">→</span></a></article>
+          <a className="feature-cta" href="/app">{localErp ? 'Continue to sign in' : 'View ERP access information'} <span aria-hidden="true">→</span></a></article>
       </div>
     </section>
     <section className="home-resource-section" aria-labelledby="student-resources-title">
@@ -363,7 +363,7 @@ function Breadcrumbs({ route }) {
   </nav>;
 }
 
-export function PublicSite({ path }) {
+export function PublicSite({ path, localErp = false }) {
   const route = normalizePath(path);
   const [consent, setConsent] = useState(null);
   const [consentOpen, setConsentOpen] = useState(false);
@@ -388,7 +388,7 @@ export function PublicSite({ path }) {
 
   const notFound = !Object.hasOwn(PUBLIC_PAGES, route);
   let page;
-  if (route === '/') page = <HomePage consent={consent} adsAllowed={adsAllowed} />;
+  if (route === '/') page = <HomePage consent={consent} adsAllowed={adsAllowed} localErp={localErp} />;
   else if (route.startsWith('/kl-') && Object.hasOwn(PUBLIC_PAGES, route)) page = <PublicLandingPage path={route} />;
   else if (route === '/about') page = <AboutPage />;
   else if (route === '/contact') page = <ContactPage />;
@@ -403,7 +403,7 @@ export function PublicSite({ path }) {
 
   return <div className="public-site">
     <a className="skip-link" href="#main-content">Skip to content</a>
-    <SiteHeader />
+    <SiteHeader localErp={localErp} />
     <main id="main-content" className="public-main"><Breadcrumbs route={route} />{page}</main>
     <SiteFooter adsAllowed={ADSENSE_CONFIG.enabled && adsAllowed} onPrivacyChoices={() => setConsentOpen(true)} />
     {ADSENSE_CONFIG.enabled && adsAllowed && consent === null && !consentOpen && <aside className="consent-nudge" aria-label="Advertising choice">

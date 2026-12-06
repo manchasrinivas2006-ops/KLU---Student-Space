@@ -36,7 +36,7 @@ function publicSeoFiles(environment) {
         } catch (error) {
           return next(error);
         }
-        if (pathname.startsWith('/api/') || /\.[^/]+$/.test(pathname)) return next();
+        if (pathname === '/api' || pathname.startsWith('/api/') || /\.[^/]+$/.test(pathname)) return next();
         if (knownPages.has(pathname)) {
           if (pathname !== '/') {
             const query = new URL(request.url ?? '/', 'http://localhost').search;
@@ -58,6 +58,7 @@ function publicSeoFiles(environment) {
 
 export default defineConfig(({ mode }) => {
   const environment = loadEnv(mode, frontendRoot, 'VITE_');
+  publicOrigin(environment.VITE_API_BASE_URL, 'VITE_API_BASE_URL');
   return {
     plugins: [react(), publicSeoFiles(environment)],
     server: {

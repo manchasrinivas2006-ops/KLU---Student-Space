@@ -8,6 +8,7 @@ if (!rootElement) throw new Error('The application root element is missing.');
 
 const path = window.location.pathname.replace(/\/+$/, '') || '/';
 const privateRoute = path === '/app';
+const localErp = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
 if (privateRoute) {
   const robots = document.querySelector('meta[name="robots"]') ?? document.createElement('meta');
   robots.name = 'robots';
@@ -20,11 +21,11 @@ if (!isPublicRoute(path) && !privateRoute) {
 
 async function start() {
   const RouteComponent = privateRoute
-    ? (await import('./PrivateApp.jsx')).PrivateApp
+    ? (localErp ? (await import('./PrivateApp.jsx')).PrivateApp : (await import('./PublicWorkspace.jsx')).PublicWorkspace)
     : (await import('./PublicSite.jsx')).PublicSite;
   const element = privateRoute
     ? <RouteComponent />
-    : <RouteComponent path={path} />;
+    : <RouteComponent path={path} localErp={localErp} />;
   const root = import.meta.hot?.data.root ?? createRoot(rootElement);
   root.render(element);
   if (import.meta.hot) import.meta.hot.dispose((data) => { data.root = root; });

@@ -33,7 +33,7 @@ function applyMetadata(html, path, privatePage = false, guideArticles = []) {
   const metadata = privatePage
     ? {
       title: 'Student sign-in · KLU ST',
-      description: 'Sign in to the private KLU ST student application.',
+      description: 'Use the local KLU ST app for ERP sign-in, or explore public calculators and student guides.',
       robots: 'noindex, nofollow',
       notFound: false,
     }
@@ -81,6 +81,7 @@ function applyMetadata(html, path, privatePage = false, guideArticles = []) {
 
 try {
   const { PublicSite, guides } = await server.ssrLoadModule('/src/PublicSite.jsx');
+  const { PublicWorkspace } = await server.ssrLoadModule('/src/PublicWorkspace.jsx');
   const template = await readFile(resolve(outputRoot, 'index.html'), 'utf8');
   for (const path of PUBLIC_PATHS) {
     const app = React.createElement(PublicSite, { path });
@@ -96,8 +97,9 @@ try {
     await mkdir(dirname(filePath), { recursive: true });
     await writeFile(filePath, routeHtml, 'utf8');
   }
+  const workspaceMarkup = renderToString(React.createElement(PublicWorkspace));
   for (const path of PRIVATE_PATHS) {
-    const privateHtml = applyMetadata(template, path, true);
+    const privateHtml = applyMetadata(template.replace('<div id="root"></div>', `<div id="root">${workspaceMarkup}</div>`), path, true);
     const filePath = resolve(outputRoot, `${path.slice(1)}/index.html`);
     await mkdir(dirname(filePath), { recursive: true });
     await writeFile(filePath, privateHtml, 'utf8');

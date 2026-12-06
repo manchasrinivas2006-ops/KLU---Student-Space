@@ -14,6 +14,8 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!frontend/.env.production
+frontend/.wrangler/
 *.log
 *.db
 *.sqlite3

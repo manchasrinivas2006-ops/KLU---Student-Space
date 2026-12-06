@@ -120,23 +120,37 @@ npm.cmd --prefix frontend run build
 
 ## Public website and deployment
 
-The public routes are `/`, `/kl-timetable`, `/kl-internals-calculator`, `/kl-attendance-calculator`, `/kl-ltps-calculator`, `/kl-period-timings`, `/about`, `/contact`, `/privacy-policy`, `/terms-and-conditions`, `/disclaimer`, `/faq`, `/guides`, and `/tools`. `/app` is the private ERP entry. The production build statically renders public route HTML with unique titles, descriptions, canonical and social metadata, applicable JSON-LD, and breadcrumbs; it creates `/app/index.html` with `noindex, nofollow`, a prerendered `404.html`, and `robots.txt`. Vite preview returns HTTP 404 for unknown paths. Configure the production static host to serve each generated route directory and return `404.html` with HTTP 404 for unknown paths. Robots allows `/app` to be crawled so search engines can see its `noindex` directive; actual ERP records remain protected by the authenticated API and are never rendered into that static page. A sitemap is generated only when a valid public HTTPS origin is configured. The build also writes `ads.txt` only when AdSense is enabled with a valid configured publisher and slot.
+The public routes are `/`, `/kl-timetable`, `/kl-internals-calculator`, `/kl-attendance-calculator`, `/kl-ltps-calculator`, `/kl-period-timings`, `/about`, `/contact`, `/privacy-policy`, `/terms-and-conditions`, `/disclaimer`, `/faq`, `/guides`, and `/tools`. The production build prerenders public pages with canonical and social metadata, JSON-LD, and breadcrumbs. It also generates `sitemap.xml`, `robots.txt`, and a custom `404.html`. The build writes `ads.txt` when AdSense is enabled with a valid publisher and slot. The public `/app` page explains local ERP access and offers calculators and guides. It carries `noindex, nofollow` and checks the public backend without sending credentials. On localhost, `/app` opens the private sign-in flow through the Vite proxy.
 
-For a static public-site deployment, copy `frontend/.env.example` to `frontend/.env.production`, then set the real public origin before building:
+### Render
 
-```text
-VITE_PUBLIC_SITE_URL=https://your-owned-domain
-VITE_GOOGLE_SITE_VERIFICATION=
-VITE_ADSENSE_ENABLED=false
-VITE_ADSENSE_CMP_READY=false
-VITE_ADSENSE_CLIENT_ID=
-VITE_ADSENSE_PUBLIC_SLOT_ID=
-VITE_ADSENSE_VERIFICATION_CODE=
+Use the repository root, with `pip install -r requirements.txt` as the build command and the following start command.
+
+```sh
+uvicorn backend.__main__:create_app_from_environment --factory --host 0.0.0.0 --port "$PORT" --no-proxy-headers --no-access-log
 ```
 
-Set `VITE_PUBLIC_SITE_URL` to the HTTPS origin only, with no path or trailing application route. Set `VITE_GOOGLE_SITE_VERIFICATION` only to a genuine token from Google Search Console; leave it blank until then. Configure DNS and TLS at the hosting provider, run `npm.cmd --prefix frontend ci` and `npm.cmd --prefix frontend run build`, then deploy the contents of `frontend/dist` to a static host that serves directory `index.html` files and honors the generated 404 page. The generated public pages contain server-rendered HTML for crawlers; the private app route is excluded from indexing. Verify the canonical URLs, sitemap, robots response, JSON-LD and 404 status on the final custom domain after deployment. See [SEO.md](./SEO.md) for Search Console setup and an ethical content strategy.
+Set the health check path to `/health`. Render supplies `PORT`, `RENDER=true` and `RENDER_EXTERNAL_HOSTNAME` automatically. Set these service variables.
 
-The included FastAPI server intentionally binds to `127.0.0.1`, restricts accepted hosts and trusted UI origins, requires the local-request header, and protects academic endpoints with the existing ERP session. Do not publish that backend, its Vite proxy, ERP integration or student records as a public service. The static public website can be hosted independently. Any future public ERP integration requires appropriate university authorization and a separately reviewed authentication, HTTPS, secure-cookie, CORS, hosting and data-retention design; this project does not configure or claim such authorization.
+```dotenv
+KL_ST_PUBLIC_ORIGIN=https://klu-student-space.manchasrinivas2006.workers.dev
+KL_ST_TRUSTED_HOSTS=klu-student-space.onrender.com
+```
+
+`KL_ST_PUBLIC_ORIGIN` is required and must be the exact HTTPS frontend origin. `KL_ST_TRUSTED_HOSTS` is optional on Render because the code falls back to `RENDER_EXTERNAL_HOSTNAME`. It accepts a comma-separated list of exact hostnames, with `localhost` and `127.0.0.1` retained. The public factory serves only `GET /health` and limits CORS to the configured origin on that route. Keep `KL_ERP_APPROVED_*` settings and ERP credentials on your local machine. The Render app starts without ERP routes, a provider, browser credentials or student sessions.
+
+### Cloudflare Workers
+
+In Workers Builds set the root directory to `frontend`, build command to `npm run build`, and deploy command to `npx wrangler deploy`. `frontend/.env.production` supplies the following public Vite build variables. If you configure them in the dashboard, use Workers Builds variables so they are present during `npm run build`.
+
+```dotenv
+VITE_API_BASE_URL=https://klu-student-space.onrender.com
+VITE_PUBLIC_SITE_URL=https://klu-student-space.manchasrinivas2006.workers.dev
+```
+
+The frontend fetches `${VITE_API_BASE_URL}/health` directly. The Worker serves prerendered pages from `dist` and returns JSON 404 responses for `/api` and `/api/*`. `VITE_PUBLIC_SITE_URL` is the origin used for canonical links, sitemap entries, social metadata and structured data. Set `VITE_GOOGLE_SITE_VERIFICATION` at build time only when you have a genuine token. See [SEO.md](./SEO.md) for Search Console setup.
+
+After deploying, verify that the Render `/health` returns `{"status":"ok"}`, that it sends the Cloudflare origin in `Access-Control-Allow-Origin` when requested from that origin, and that the public `/app` reports the service online. ERP paths should return 404 on both deployments. Check `/sitemap.xml` and the canonical links on the Cloudflare site.
 
 ## Optional Google AdSense setup
 

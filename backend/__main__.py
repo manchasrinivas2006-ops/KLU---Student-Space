@@ -5,7 +5,10 @@ import uvicorn
 
 from .browser import official
 from .klu_provider import create_provider
-from .main import PROVIDER_FACTORY, PROVIDER_ORIGIN, PROVIDER_SETTINGS, PROVIDER_SUBMIT_URL, create_app, missing_provider_settings
+from .main import (
+    PROVIDER_FACTORY, PROVIDER_ORIGIN, PROVIDER_SETTINGS, PROVIDER_SUBMIT_URL,
+    create_app, create_public_app, missing_provider_settings,
+)
 
 
 BACKEND_HOST = '127.0.0.1'
@@ -13,6 +16,14 @@ BACKEND_PORT = 8000
 
 
 def create_app_from_environment():
+    trusted_hosts = os.environ.get('KL_ST_TRUSTED_HOSTS', '').strip()
+    if trusted_hosts or os.environ.get('RENDER') == 'true':
+        host_list = trusted_hosts or os.environ.get('RENDER_EXTERNAL_HOSTNAME', '').strip()
+        return create_public_app(
+            trusted_hosts=tuple(host.strip() for host in host_list.split(',')),
+            frontend_origin=os.environ.get('KL_ST_PUBLIC_ORIGIN', '').strip(),
+        )
+
     settings = {name: os.environ.get(name, '').strip() for name in PROVIDER_SETTINGS}
     missing = [name for name, value in settings.items() if not value]
     if missing:
