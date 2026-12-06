@@ -166,7 +166,7 @@ function SiteHeader({ localErp }) {
       <a href="/#features">Features</a><a href="/kl-timetable">Timetable</a>
       <a href="/guides">Guides</a><a href="/tools">Tools</a><a href="/about">About</a>
     </nav>
-    <a className="public-button primary header-sign-in" href="/app">{localErp ? 'Sign in' : 'ERP access'}</a>
+    <a className="public-button primary header-sign-in" href="/app">{localErp ? 'Sign in' : 'Student workspace'}</a>
   </header>;
 }
 
@@ -230,8 +230,8 @@ function HomePage({ consent, adsAllowed, localErp }) {
           <a href="/kl-internals-calculator">Learn about weighted internals <span aria-hidden="true">↗</span></a></article>
         <article className="feature-card wide-feature"><div><span className="feature-icon lavender" aria-hidden="true">↗</span>
           <p className="public-kicker">04 · LOOK AHEAD</p><h3>Academic performance, at a glance</h3>
-          <p>Review your academic period, course evaluation plans, attendance and upcoming schedule after signing in through an approved ERP integration. Private student records are not published on public pages or included in advertising parameters.</p></div>
-          <a className="feature-cta" href="/app">{localErp ? 'Continue to sign in' : 'View ERP access information'} <span aria-hidden="true">→</span></a></article>
+          <p>Review your academic period, course evaluation plans, attendance and upcoming schedule by importing your own academic records, or locally after signing in through an approved ERP integration. Private student records are not published on public pages or included in advertising parameters.</p></div>
+          <a className="feature-cta" href="/app">{localErp ? 'Continue to sign in' : 'Open student workspace'} <span aria-hidden="true">→</span></a></article>
       </div>
     </section>
     <section className="home-resource-section" aria-labelledby="student-resources-title">
@@ -285,6 +285,7 @@ function PrivacyPage() {
       <p>Effective 6 December 2026 · This policy describes this application’s current code and its optional, separately configured advertising.</p></header>
     <section><h2>Independent service and data controller</h2><p>KLU ST is an independent student application and is not the official KL University website. A public contact for the maintainer has not yet been configured. The site host and network providers may process connection data such as an IP address and request time under their own policies.</p></section>
     <section><h2>Public pages and calculator inputs</h2><p>Public calculator and planner values are processed in the browser. The current tools do not submit those values to an application API, create a student account, or save the calculations to localStorage. Inputs remain in the open page until it is closed or refreshed. Do not enter identifying or confidential information into a public tool.</p></section>
+    <section><h2>Imported academic records</h2><p>The hosted student workspace reads academic JSON files only in browser memory. It does not upload these records, save them in browser storage or send them to advertisements. Records clear on refresh, closing the tab, or choosing Clear records. Import only your own records. Downloaded JSON files are your responsibility and should be kept private.</p></section>
     <section><h2>ERP sign-in and academic records</h2><p>The private application is served at <code>/app</code> and requires an active sign-in for academic API endpoints. Depending on the integration approved and configured by the operator, sign-in details go directly to the approved university endpoint or are relayed through the local backend for that sign-in request. The frontend does not save ERP passwords in localStorage.</p>
       <p>In relay mode, the local backend associates the session with a random HttpOnly, SameSite=Strict cookie, marked Secure when the request uses HTTPS. The documented session limits are 30 minutes idle and four hours maximum. The backend keeps session and academic data in memory, not in a configured public student-record database. The frontend holds returned academic data in active application state and clears it on logout, expiry or application reset. Do not use this private integration on a public host without university authorization and a separately assessed deployment.</p>
       <p>In direct mode, credentials and CAPTCHA information are submitted to the configured approved provider; the application’s local API does not receive those fields. The provider may set its own cookies under its own policy. Never share credentials, CAPTCHA or MFA codes with the project maintainer.</p></section>

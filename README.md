@@ -120,7 +120,7 @@ npm.cmd --prefix frontend run build
 
 ## Public website and deployment
 
-The public routes are `/`, `/kl-timetable`, `/kl-internals-calculator`, `/kl-attendance-calculator`, `/kl-ltps-calculator`, `/kl-period-timings`, `/about`, `/contact`, `/privacy-policy`, `/terms-and-conditions`, `/disclaimer`, `/faq`, `/guides`, and `/tools`. The production build prerenders public pages with canonical and social metadata, JSON-LD, and breadcrumbs. It also generates `sitemap.xml`, `robots.txt`, and a custom `404.html`. The build writes `ads.txt` when AdSense is enabled with a valid publisher and slot. The public `/app` page explains local ERP access and offers calculators and guides. It carries `noindex, nofollow` and checks the public backend without sending credentials. On localhost, `/app` opens the private sign-in flow through the Vite proxy.
+The public routes are `/`, `/kl-timetable`, `/kl-internals-calculator`, `/kl-attendance-calculator`, `/kl-ltps-calculator`, `/kl-period-timings`, `/about`, `/contact`, `/privacy-policy`, `/terms-and-conditions`, `/disclaimer`, `/faq`, `/guides`, and `/tools`. The production build prerenders public pages with canonical and social metadata, JSON-LD, and breadcrumbs. It also generates `sitemap.xml`, `robots.txt`, and a custom `404.html`. The build writes `ads.txt` when AdSense is enabled with a valid publisher and slot. The public `/app` page opens a browser-only workspace for student-provided academic JSON records. It carries `noindex, nofollow`, never sends records to the backend, and does not request ERP credentials. On localhost, `/app` opens the private sign-in flow through the Vite proxy.
 
 ### Render
 
@@ -150,7 +150,7 @@ VITE_PUBLIC_SITE_URL=https://klu-student-space.manchasrinivas2006.workers.dev
 
 The frontend fetches `${VITE_API_BASE_URL}/health` directly. The Worker serves prerendered pages from `dist` and returns JSON 404 responses for `/api` and `/api/*`. `VITE_PUBLIC_SITE_URL` is the origin used for canonical links, sitemap entries, social metadata and structured data. Set `VITE_GOOGLE_SITE_VERIFICATION` at build time only when you have a genuine token. See [SEO.md](./SEO.md) for Search Console setup.
 
-After deploying, verify that the Render `/health` returns `{"status":"ok"}`, that it sends the Cloudflare origin in `Access-Control-Allow-Origin` when requested from that origin, and that the public `/app` reports the service online. ERP paths should return 404 on both deployments. Check `/sitemap.xml` and the canonical links on the Cloudflare site.
+After deploying, verify that the Render `/health` returns `{"status":"ok"}`, that it sends the Cloudflare origin in `Access-Control-Allow-Origin` when requested from that origin, and that the public `/app` supports opening and clearing an academic JSON snapshot. ERP paths should return 404 on both deployments. Check `/sitemap.xml` and the canonical links on the Cloudflare site.
 
 ## Optional Google AdSense setup
 
@@ -169,3 +169,8 @@ VITE_ADSENSE_VERIFICATION_CODE=
 After those requirements are actually met, configure `VITE_ADSENSE_ENABLED=true`, `VITE_ADSENSE_CMP_READY=true`, the genuine `ca-pub-…` publisher ID, a Google-issued numeric public slot ID, and the Google-provided `ca-pub-…` ownership-verification value. Never use sample or invented identifiers. Rebuild and deploy; `ads.txt` will contain the corresponding publisher record, and the verification meta tag appears only on public pages. Recheck that the certified CMP obtains consent before any advertising request in each applicable jurisdiction. If this integration is not complete, leave ads disabled.
 
 `frontend/.env.example` contains blank public deployment settings and is not a secrets file. Vite `VITE_` values are compiled into public assets, so never put credentials, session values or other secrets in them.
+
+
+### Public record workspace
+
+The public dashboard uses imported records, not live ERP authentication. From the local dashboard after loading the academic period, choose **Export records (JSON)**. Transfer your own file to the device where you want to view the public workspace, open `/app`, and choose **Import academic records**. Alternatively, the public workspace offers spreadsheet-style manual entry and an editable JSON example for entering your own academic data. The file format is versioned, limited to 2 MB and validated against an allowlist; student name and credentials are not exported. Imported records are held in memory only, are cleared on refresh or Clear records, and are never transmitted to the public backend. To update, import a new file. The example is fictional. Live ERP authentication on a public deployment still requires a university-authorized integration. No Render environment changes are needed for this dashboard.

@@ -89,7 +89,7 @@ function ModuleMessage({ status, label, onRetry }) {
   return null;
 }
 
-function Today({ data, target, attendance, openTab, term, refreshDate, timetable, profile, moduleStatus, onRetryModule }) {
+function Today({ data, target, attendance, openTab, term, refreshDate, timetable, profile, moduleStatus, onRetryModule, imported = false }) {
   const internalsReady = !!data?.courses.length || moduleStatus.internals.state === 'ready';
   const attendanceReady = Array.isArray(data?.attendance);
   const summaries = data?.courses.map((course) => {
@@ -123,7 +123,7 @@ function Today({ data, target, attendance, openTab, term, refreshDate, timetable
         <h2>{firstName ? `Hey, ${firstName}!` : `${greeting}.`}</h2>
         <p className="subtle">Here’s what’s happening in your student life.</p></div>
       <div className="welcome-meta"><span className="term-chip">{term || 'Academic period not selected'}</span>
-        <span className="live-pill"><span /> ERP connected</span></div>
+        <span className="live-pill"><span /> {imported ? 'Imported records' : 'ERP connected'}</span></div>
     </div>
 
     <div className="today-grid">
@@ -190,8 +190,8 @@ function Today({ data, target, attendance, openTab, term, refreshDate, timetable
           {refreshDate && <span className="subtle refresh-caption">Updated {refreshDate}</span>}</div>
         <div className="dashboard-stats">
           <Metric label="Registered courses" value={internalsReady ? data.courses.length : '—'}
-            detail={internalsReady ? (data.course_list_verified ? 'Verified this term' : 'Returned by ERP') : 'Course records loading'} />
-          <Metric label="Finalized" value={internalsReady ? finalized : '—'} detail="Official assessments" />
+            detail={internalsReady ? (data.course_list_verified ? 'Verified this term' : imported ? 'Imported records' : 'Returned by ERP') : 'Course records loading'} />
+          <Metric label="Finalized" value={internalsReady ? finalized : '—'} detail={imported ? "Imported assessments" : "Official assessments"} />
           <Metric label="Provisional" value={internalsReady ? autoCalculated : '—'} detail="Calculated, not final" tone="amber" />
           <Metric label="Pending" value={internalsReady ? pending : '—'} detail="Awaiting marks" />
           <Metric label="Below target" value={attendanceReady && overall?.ratio ? below.length : '—'}
@@ -212,7 +212,7 @@ function Today({ data, target, attendance, openTab, term, refreshDate, timetable
                 : total.provisionalCount ? 'Provisional'
                   : total.postedCount ? 'Marks uploaded' : 'Not available'}
                 <small>{total.provisionalCount ? `${total.provisionalCount} provisional · ${total.postedCount} finalized`
-                  : total.postedCount ? 'Official marks' : 'No verified marks'}</small></span></li>)}</ul>
+                  : total.postedCount ? (imported ? 'Imported marks' : 'Official marks') : 'No verified marks'}</small></span></li>)}</ul>
             : <p className="empty-copy">No courses returned for this period.</p>}
       </section>
 
@@ -311,7 +311,7 @@ function Timetable({ timetable, status, onRefresh, campus }) {
   </section>;
 }
 
-function Profile({ data, profile, policy, profileStatus, onRetryProfile, term, refreshDate, onLogout }) {
+function Profile({ data, profile, policy, profileStatus, onRetryProfile, term, refreshDate, onLogout, imported = false }) {
   const fields = [
     ['Student name', data?.student_name || 'Unavailable from ERP'],
     ['Current department', profile?.department || 'Unavailable from ERP'],
@@ -320,24 +320,24 @@ function Profile({ data, profile, policy, profileStatus, onRetryProfile, term, r
     ['Attendance policy', policyLabel(policy, profile)],
     ['Academic year', data?.academic_year || 'Not selected'],
     ['Semester', data?.semester || 'Not selected'],
-    ['Registered courses', data ? `${data.courses.length}${data.course_list_verified ? ' · verified' : ' · ERP results'}` : 'Load a term to view'],
-    ['Last refreshed', refreshDate ? `${refreshDate} IST` : 'Not refreshed'],
+    ['Registered courses', data ? `${data.courses.length}${data.course_list_verified ? ' · verified' : imported ? ' · imported' : ' · ERP results'}` : 'Load a term to view'],
+    [imported ? 'Snapshot date' : 'Last refreshed', refreshDate ? `${refreshDate} IST` : 'Not refreshed'],
   ];
   return <section className="profile-card"><div className="profile-avatar" aria-hidden="true">{data?.student_name?.[0]?.toUpperCase() || 'K'}</div>
     <p className="eyebrow">YOUR ACCOUNT</p><h2>{data?.student_name || 'Student profile'}</h2><p className="subtle">{term || 'Your information from the authenticated ERP session.'}</p>
     <ModuleMessage status={profileStatus} label="academic profile" onRetry={onRetryProfile} />
     <dl>{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-    <button className="secondary profile-logout" type="button" onClick={onLogout}><LogOut aria-hidden="true" size={15} /> Sign out of ERP</button>
+    <button className="secondary profile-logout" type="button" onClick={onLogout}><LogOut aria-hidden="true" size={15} /> {imported ? 'Clear imported records' : 'Sign out of ERP'}</button>
   </section>;
 }
 
-function Settings({ light, setLight, target, setTarget }) {
+function Settings({ light, setLight, target, setTarget, imported = false }) {
   return <section className="settings-card"><div className="page-intro"><p className="eyebrow">MAKE IT YOURS</p><h2>Settings</h2><p className="subtle">A few small things to make this space feel right.</p></div>
     <div className="setting-row"><div><strong>Appearance</strong><p>Choose the look that works for you.</p></div>
       <button className="secondary" type="button" onClick={() => setLight(!light)}>{light ? 'Switch to dark' : 'Switch to light'}</button></div>
     <div className="setting-row"><div><strong>Attendance goal</strong><p>Used for course alerts and attendance planning.</p></div>
       <label className="setting-target">Target <span><input aria-label="Attendance target percentage" type="number" min="0.01" max="100" step="any" value={target} onChange={(event) => setTarget(event.target.value)} />%</span></label></div>
-    <p className="settings-footnote">Timetable access depends on the connected, approved ERP provider. Academic records remain in this session and are cleared when you sign out.</p>
+    <p className="settings-footnote">{imported ? 'Imported records stay in this tab and are cleared on refresh or clearing records.' : 'Timetable access depends on the connected, approved ERP provider. Academic records remain in this session and are cleared when you sign out.'}</p>
   </section>;
 }
 
@@ -365,7 +365,7 @@ function CommandPalette({ open, onClose, onNavigate, courses }) {
 
 export function Dashboard({
   data, filters, busy, error, onFetch, onYear, onSemester, onReloadFilters, onLogout, refreshedAt,
-  timetable, moduleStatus, onRetryModule, profile, profileStatus, onRetryProfile,
+  timetable, moduleStatus, onRetryModule, profile, profileStatus, onRetryProfile, imported = false, onExport,
 }) {
   const readPreference = (key, fallback) => {
     try {
@@ -445,7 +445,7 @@ export function Dashboard({
       <div className="sidebar-bottom">
         <button type="button" className="shortcut-button" onClick={() => setPaletteOpen(true)}><Search aria-hidden="true" size={17} /> Search <kbd>Ctrl K</kbd></button>
         <button type="button" className="theme-row" onClick={() => setLight(!light)}>{light ? <Moon aria-hidden="true" size={16} /> : <Sun aria-hidden="true" size={16} />}{light ? 'Dark appearance' : 'Light appearance'}<span className="theme-switch" /></button>
-        <div className="connection-row"><span /> ERP connected <button type="button" className="logout-button" onClick={onLogout} disabled={!!busy}><LogOut aria-hidden="true" size={14} /> Sign out</button></div>
+        <div className="connection-row"><span /> {imported ? 'Imported records' : 'ERP connected'} <button type="button" className="logout-button" onClick={onLogout} disabled={!!busy}><LogOut aria-hidden="true" size={14} /> {imported ? 'Clear' : 'Sign out'}</button></div>
       </div>
     </aside>
     <nav className="mobile-navigation no-print" aria-label="Main navigation">
@@ -465,19 +465,21 @@ export function Dashboard({
           <div className="header-avatar" aria-label={data?.student_name || 'Student'}>{data?.student_name?.[0]?.toUpperCase() || 'K'}</div>
         </div>
       </header>
+       {imported && <p className="dashboard-error" role="status">Imported snapshot — not live or verified ERP records. Re-import to update. <button type="button" className="secondary no-print" onClick={onLogout} disabled={!!busy}>Clear records</button></p>}
       <form className="period-form no-print" onSubmit={onFetch}>
         <span className="period-caption">ACADEMIC PERIOD</span>
         <label><span className="sr-only">Academic year</span><select aria-label="Academic year" value={filters.academic_year} onChange={onYear} disabled={!!busy || !filters.academic_years.length}>
           <option disabled value="">Academic year</option>{filters.academic_years.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label><span className="sr-only">Semester</span><select aria-label="Semester" value={filters.semester} onChange={onSemester} disabled={!!busy || !filters.semesters.length}>
           <option disabled value="">Semester</option>{filters.semesters.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <button className="period-submit" disabled={!!busy || loadingReports || !filters.academic_year || !filters.semester}>{data ? 'Refresh records' : 'Load records'} <span aria-hidden="true">↗</span></button>
+        <button className="period-submit" disabled={!!busy || loadingReports || !filters.academic_year || !filters.semester}>{imported ? 'Import updated records' : data ? 'Refresh records' : 'Load records'} <span aria-hidden="true">↗</span></button>
       </form>
+      {onExport && <button className="secondary no-print" type="button" onClick={onExport}>Export records (JSON)</button>}
       {!busy && !filters.academic_years.length && <button className="secondary reload-filters no-print" type="button" onClick={onReloadFilters}>Reload ERP filters</button>}
       {!!error && <p className="dashboard-error no-print" role="alert">{error}</p>}
       {!!busy && <div className="dashboard-loading no-print" role="status"><span className="sr-only">{busy}</span><i /><i /><i /></div>}
       {tab === 'today' && <Today {...{ data, target, term, attendance, moduleStatus, onRetryModule, profile }} timetable={schedule}
-        openTab={setTab} refreshDate={refreshDate} />}
+        openTab={setTab} refreshDate={refreshDate} imported={imported} />}
       {tab === 'weekly' && <Timetable timetable={schedule} status={moduleStatus.timetable} campus={profile?.campus}
         onRefresh={() => onRetryModule('timetable')} />}
       <div hidden={tab !== 'internals'} className="internals-view">
@@ -495,9 +497,9 @@ export function Dashboard({
             refreshing={moduleStatus.attendance.state === 'loading'} />}
         {moduleStatus.attendance.state === 'idle' && <p className="empty-panel">Choose an academic period to load attendance.</p>}
       </div>
-      {tab === 'profile' && <Profile data={report} {...{ profile, policy, profileStatus, onRetryProfile, term, refreshDate, onLogout }} />}
-      {tab === 'settings' && <Settings light={light} setLight={setLight} target={target} setTarget={setTarget} />}
-      <footer className="dashboard-footer no-print"><span>KLU ST <span aria-hidden="true">·</span> Student space</span><span>Private to your authenticated ERP session</span></footer>
+      {tab === 'profile' && <Profile data={report} {...{ profile, policy, profileStatus, onRetryProfile, term, refreshDate, onLogout, imported }} />}
+      {tab === 'settings' && <Settings light={light} setLight={setLight} target={target} setTarget={setTarget} imported={imported} />}
+      <footer className="dashboard-footer no-print"><span>KLU ST <span aria-hidden="true">·</span> Student space</span><span>{imported ? 'Private to this browser tab · imported records' : 'Private to your authenticated ERP session'}</span></footer>
     </div>
     <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={setTab} courses={data?.courses} />
   </main>;

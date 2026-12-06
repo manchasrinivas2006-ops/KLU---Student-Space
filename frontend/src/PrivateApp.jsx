@@ -3,6 +3,7 @@ import { ApprovedSignIn } from './ApprovedSignIn.jsx';
 import { Dashboard } from './Dashboard.jsx';
 import API from './api-contract.json';
 import { api } from './api.mjs';
+import { makeSnapshot, downloadSnapshot } from './record-snapshot.mjs';
 import { latestAcademicYear, preferredSemester } from './period.mjs';
 
 const initialSession = { state: 'idle', message: 'Checking ERP sign-in availability…', mode: 'unconfigured' };
@@ -388,8 +389,16 @@ export function PrivateApp() {
     });
   }
 
+  function exportRecords() {
+    try {
+      downloadSnapshot(makeSnapshot({ data, timetable, profile, refreshedAt }));
+      setError('');
+    } catch (problem) { setError(problem.message); }
+  }
+
   if (connected) return <Dashboard {...{ data, filters, busy, error, refreshedAt, timetable, moduleStatus, profile, profileStatus }}
     onFetch={fetchDashboard} onYear={selectYear} onSemester={selectSemester} onReloadFilters={loadFilters}
+    onExport={data && refreshedAt && !Object.values(moduleStatus).some(item => item.state === 'loading') ? exportRecords : undefined}
     onLogout={logout} onRetryModule={retryModule} onRetryProfile={loadProfile} />;
 
   return (
