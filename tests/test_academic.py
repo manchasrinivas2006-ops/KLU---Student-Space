@@ -1,4 +1,5 @@
 import unittest
+from hashlib import sha256
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -130,7 +131,9 @@ class ReportBrowserTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await b.get('/api/profile')).json()['department'], 'CSE-4')
             self.assertEqual((await a.post('/api/attendance', json=period)).json()[0]['attended'], 5)
             self.assertEqual((await b.post('/api/attendance', json=period)).json()[0]['attended'], 7)
-            first = app.state.sessions.entries[first_key]
+            first = app.state.sessions.entries.get(sha256(first_key.encode()).digest())
+            self.assertIsNotNone(first)
+            self.assertTrue(first_key not in app.state.sessions.entries)
             first.activity -= app.state.sessions.idle + 1
             self.assertEqual((await a.get('/api/profile')).status_code, 401)
             self.assertIsNone(first.adapter.metadata)

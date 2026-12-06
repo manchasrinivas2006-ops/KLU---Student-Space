@@ -1,4 +1,6 @@
 import { createRoot } from 'react-dom/client';
+import API from './api-contract.json';
+import { api } from './api.mjs';
 import { isPublicRoute } from './public-routes.mjs';
 import './styles.css';
 
@@ -20,8 +22,15 @@ if (!isPublicRoute(path) && !privateRoute) {
 }
 
 async function start() {
+  let hostedErp = false;
+  if (privateRoute && import.meta.env.MODE === 'render' && window.location.protocol === 'https:') {
+    try {
+      const status = await api(API.status, { timeout: 10000 });
+      hostedErp = status?.mode === 'relay' && status.api_version === API.version;
+    } catch { /* Keep official ERP sign-in and record import available. */ }
+  }
   const RouteComponent = privateRoute
-    ? (localErp ? (await import('./PrivateApp.jsx')).PrivateApp : (await import('./PublicWorkspace.jsx')).PublicWorkspace)
+    ? (localErp || hostedErp ? (await import('./PrivateApp.jsx')).PrivateApp : (await import('./PublicWorkspace.jsx')).PublicWorkspace)
     : (await import('./PublicSite.jsx')).PublicSite;
   const element = privateRoute
     ? <RouteComponent />

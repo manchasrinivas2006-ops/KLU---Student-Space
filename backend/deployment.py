@@ -1,5 +1,6 @@
 import os
 from collections import deque
+from logging import CRITICAL, disable
 from math import ceil
 from pathlib import Path, PurePosixPath
 from time import monotonic
@@ -9,7 +10,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse, RedirectResponse
 from starlette.staticfiles import StaticFiles
 
-from .web import create_public_app, health
+from .web import LOCAL_HOSTS, create_public_app, health
 
 
 FRONTEND_DIST = Path(__file__).resolve().parents[1] / 'frontend' / 'dist'
@@ -38,6 +39,28 @@ class FrontendFiles(StaticFiles):
         return response
 
 
+def enabled_erp_app(trusted_hosts: tuple[str, ...], *, render: bool):
+    # Keep local ERP and Chromium dependencies out of the default public runtime.
+    if os.environ.get('KL_ST_ENABLE_ERP_PROVIDER') != '1':
+        return None
+    try:
+        from .hosted_erp import HostedErpGuard, erp_origins
+        from .klu_provider import create_provider
+        from .main import PROVIDER_FACTORY, PROVIDER_ORIGIN, PROVIDER_SUBMIT_URL, create_app
+
+        origin = os.environ.get(PROVIDER_ORIGIN, '').strip()
+        submit = os.environ.get(PROVIDER_SUBMIT_URL, '').strip()
+        if (os.environ.get(PROVIDER_FACTORY, '').strip() != 'backend.klu_provider:create_provider'
+                or origin not in {OFFICIAL_ERP, OFFICIAL_ERP.removesuffix('/')} or not submit):
+            return None
+        origins = erp_origins(os.environ.get('KL_ST_ERP_ALLOWED_ORIGINS', ''))
+        guard = HostedErpGuard(origins, render=render)
+        return create_app(create_provider, approved_login_origin=origin, approved_submit_url=submit,
+                          relayed_login=True, hosted_guard=guard, trusted_hosts=(*LOCAL_HOSTS, *trusted_hosts))
+    except (ImportError, ValueError):
+        return None
+
+
 def create_render_app(frontend_dist: Path = FRONTEND_DIST):
     if not (frontend_dist / 'assets').is_dir() or not all(
         (frontend_dist / page).is_file() for page in ('index.html', 'app/index.html', '404.html')
@@ -47,7 +70,8 @@ def create_render_app(frontend_dist: Path = FRONTEND_DIST):
     # Keep the Render hostname trusted for its health check even when adding a custom hostname.
     hosts = os.environ.get('KL_ST_TRUSTED_HOSTS', '').strip()
     render_host = os.environ.get('RENDER_EXTERNAL_HOSTNAME', '').strip()
-    if os.environ.get('RENDER') == 'true' and not (hosts or render_host):
+    render = os.environ.get('RENDER') == 'true'
+    if render and not (hosts or render_host):
         raise ValueError('Render requires RENDER_EXTERNAL_HOSTNAME or KL_ST_TRUSTED_HOSTS.')
     trusted_hosts = tuple(host.strip() for host in hosts.split(',')) if hosts else ()
     if render_host:
@@ -60,8 +84,10 @@ def create_render_app(frontend_dist: Path = FRONTEND_DIST):
     if auth_starts_per_minute <= 0:
         raise ValueError('KL_ST_AUTH_STARTS_PER_MINUTE must be a positive integer.')
 
-    # This entry point never imports or registers the local ERP provider or session routes.
-    api = create_public_app(trusted_hosts=trusted_hosts)
+    public_api = create_public_app(trusted_hosts=trusted_hosts)
+    erp_api = enabled_erp_app(trusted_hosts, render=render)
+    api = erp_api if erp_api is not None else public_api
+    print('provider configured: yes' if erp_api is not None else 'provider configured: no', flush=True)
     auth_starts = deque()
 
     @api.get('/api/auth/erp')
@@ -83,6 +109,9 @@ def create_render_app(frontend_dist: Path = FRONTEND_DIST):
 
 
 def run():
+    for key in ('DEBUG', 'PWDEBUG', 'NODE_DEBUG', 'NODE_DEBUG_NATIVE'):
+        os.environ.pop(key, None)
+    disable(CRITICAL)
     host = '0.0.0.0' if os.environ.get('RENDER') == 'true' else '127.0.0.1'
     port = int(os.environ.get('PORT', '10000'))
     uvicorn.run(create_render_app, factory=True, host=host, port=port, workers=1, access_log=False, proxy_headers=False)

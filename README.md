@@ -1,6 +1,6 @@
 # KLU ST — Student Space
 
-KLU ST includes public calculators and guides and a shared student dashboard. **Student Workspace** opens the student sign-in page at `/app` in both deployments. On Render, that page opens the official university ERP in a new tab and offers browser-only record import or entry for the dashboard. The local launcher starts with ERP disabled until an authorized adapter is configured.
+KLU ST includes public calculators and guides and a shared student dashboard. **Student Workspace** opens `/app` in both deployments. The default Render page links to the official university ERP and offers browser-only record import or entry. Render can show the same-page ERP form with an explicitly enabled, university-authorized provider. The local launcher starts with ERP disabled until an authorized adapter is configured.
 
 When configured, each browser profile gets its own ERP adapter and session. FastAPI uses a random HttpOnly, SameSite cookie to associate API calls with that session. Session activity extends the 30-minute idle limit, and each session has a four-hour maximum lifetime. Background status polling leaves both limits in effect. Logout, expiry, and server shutdown close the adapter. On a shared browser profile, log out before another student signs in. The app keeps returned marks in React state.
 
@@ -105,7 +105,7 @@ Other university-approved adapters can still use the direct browser submission c
 
 ### Approval required for live data on Render
 
-Live ERP sign-in, timetable, attendance, internal marks and evaluation-plan retrieval on Render require university authorization and an approved hosted authentication and data interface. The local `KL_ERP_APPROVED_*` settings apply to the local adapter. Obtain the university's approved sign-in protocol, registered callback and permitted data endpoints and scopes before adding a hosted adapter. The hosted sign-in link uses the university's existing login page, and the dashboard accepts student-provided records in the meantime. The authorized local sign-in keeps its CAPTCHA, MFA, request guard, session isolation and upstream rate limits.
+Enable the Render relay only when the university has authorized this hosted service to handle ERP sign-in and retrieve student records. The opt-in uses the same KL provider, genuine CAPTCHA, MFA, and approved submission URL as the local flow. The official ERP link and browser-only import remain available by default.
 
 ## Verification
 
@@ -135,7 +135,14 @@ The public routes are `/`, `/kl-timetable`, `/kl-internals-calculator`, `/kl-att
 3. Use the following build command. It installs the public server dependencies and builds the React frontend into `frontend/dist`.
 
 ```sh
-python -m pip install -r requirements-render.txt && npm --prefix frontend ci --include=dev && VITE_PUBLIC_SITE_URL="${VITE_PUBLIC_SITE_URL:-$RENDER_EXTERNAL_URL}" npm --prefix frontend run build:render
+if [ "${KL_ST_ENABLE_ERP_PROVIDER:-0}" = 1 ]; then
+  python -m pip install -r requirements.txt &&
+    python -m playwright install --only-shell chromium &&
+    python -m backend.check_chromium
+else
+  python -m pip install -r requirements-render.txt
+fi && npm --prefix frontend ci --include=dev && \
+  VITE_PUBLIC_SITE_URL="${VITE_PUBLIC_SITE_URL:-$RENDER_EXTERNAL_URL}" npm --prefix frontend run build:render
 ```
 
 Use this start command and deploy.
@@ -148,9 +155,45 @@ Render provides `PORT`, `RENDER`, `RENDER_EXTERNAL_HOSTNAME`, and `RENDER_EXTERN
 
 FastAPI serves pages, assets and the public API on one origin. `/health` and `/api/health` return `{"status":"ok"}`. `/api/auth/erp` redirects to `https://newerp.kluniversity.in/`. The redirect has a rolling per-process request limit, configurable with `KL_ST_AUTH_STARTS_PER_MINUTE`, and returns `429` with `Retry-After` when it reaches the limit. The service uses one worker and leaves readiness checks outside the limit. Refreshing `/app`, `/tools`, or `/guides` serves the matching page. Unknown page URLs receive the site's 404 page, and unknown API paths receive a JSON 404.
 
-Render terminates HTTPS and redirects HTTP requests at its edge. University credentials and cookies stay on the ERP origin. Render issues no KLU ST session cookie, disables Uvicorn access logging, and serves `/app` with `Cache-Control: no-store` and a content security policy restricting script loading and network requests to its origin and blocking form submissions and framing. The local ERP session cookie is host-only, `HttpOnly` and `SameSite=Strict`. The local app sets `Secure` on HTTPS, including on logout. Passwords are handled in memory for the sign-in request. [Render TLS](https://render.com/docs/tls)
+Render terminates HTTPS and redirects HTTP requests at its edge. `/app` uses `Cache-Control: no-store` and a content security policy that blocks native form submissions and framing. The same-page form sends guarded same-origin requests through JavaScript. Provider startup logging is limited to `provider configured: yes` or `provider configured: no`. Uvicorn access logging is disabled. [Render TLS](https://render.com/docs/tls)
 
-`requirements-render.txt` contains only the Python web dependencies. Node and npm are used during the build. The Render service needs no Playwright package, Chromium download, Linux browser libraries, database, or Docker image. Keep `.venv`, `node_modules`, `frontend/dist`, credentials, sensitive `.env` files, and downloaded record exports out of Git. The checked-in Vite production env file for the separate static build contains only a public URL.
+`requirements-render.txt` contains only the Python web dependencies and is used in the default mode. Node and npm run during the build. Keep `.venv`, `node_modules`, `frontend/dist`, credentials, sensitive `.env` files, and downloaded record exports out of Git.
+
+#### Explicitly enable the hosted ERP relay
+
+Set these values in the Render service environment after obtaining university authorization. `PLAYWRIGHT_BROWSERS_PATH=0` is supplied by the Blueprint and is required for the same browser installation path in a manual setup. `KL_ST_ENABLE_ERP_PROVIDER` defaults to off and is deliberately omitted from the Blueprint so a sync cannot turn it on or override an operator's choice.
+
+```dotenv
+KL_ST_ENABLE_ERP_PROVIDER=1
+KL_ST_ERP_ALLOWED_ORIGINS=https://klu-student-space.onrender.com
+KL_ERP_APPROVED_ADAPTER_FACTORY=backend.klu_provider:create_provider
+KL_ERP_APPROVED_LOGIN_ORIGIN=https://newerp.kluniversity.in
+KL_ERP_APPROVED_SUBMIT_URL=https://newerp.kluniversity.in/index.php?r=site%2Flogin
+PLAYWRIGHT_BROWSERS_PATH=0
+```
+
+Save and rebuild before the next start. Use a comma-separated list for additional exact HTTPS origins, with no wildcard, path or trailing slash. Set `KL_ST_TRUSTED_HOSTS` for additional custom hostnames as described above. If the opt-in or provider configuration is absent or invalid, the app reports `provider configured: no` and serves the official ERP link and import screen. Changing the flag to `0` and redeploying ends active hosted sessions.
+
+The opt-in uses one worker. ERP requests require `X-KL-ERP-Local: 1` and an allowlisted HTTPS host. Write requests also require a matching `Origin`. The browser uses same-origin requests. Rate limits allow 20 CAPTCHA-related requests per IP per minute across connect, image and refresh, and five login requests per IP per minute. A limit returns `429` with `Retry-After`. Behind Render, the app uses `X-Forwarded-Proto` and the edge-overwritten `CF-Connecting-IP` from the internal Render hop. Keep the service behind Render's public ingress, and restrict direct access from private-network services to trusted workloads. The rate counters and sessions reset on restart. [Render client IP handling](https://render.com/articles/host-pocketbase-on-render#making-pocketbase-see-the-real-client-ip)
+
+The hosted relay receives the student password, CAPTCHA answer and any MFA code for submission to the university. It does not persist or log them. The browser's session cookie is host-only, `Secure`, `HttpOnly` and `SameSite=Strict`. The server keeps only its digest in the session table. The university's session cookies exist only in the temporary HTTP client and isolated Playwright context. A hosted relay centralizes credential handling and upstream requests, so a service compromise or upstream block can affect multiple users. On the enabled build, the Chromium launch check verifies that the native runtime has the required shared libraries. If it fails on Render, keep the opt-in off until the browser runtime is available. [Playwright browser dependencies](https://playwright.dev/python/docs/browsers#install-system-dependencies)
+
+#### Check the ERP status codes
+
+Run these no-cookie probes against the service. They do not initiate an ERP login or request a new CAPTCHA from the university.
+
+```sh
+base=https://klu-student-space.onrender.com
+curl -sS -o /dev/null -w '/api/status %{http_code}\n' -H 'X-KL-ERP-Local: 1' "$base/api/status"
+curl -sS -o /dev/null -w '/api/captcha %{http_code}\n' -H 'X-KL-ERP-Local: 1' "$base/api/captcha"
+```
+
+| Mode | `/api/status` | `/api/captcha` |
+| --- | --- | --- |
+| Default, provider off | `404` | `404` |
+| Provider configured, allowed HTTPS origin, no session | `200` with `mode: relay` and `state: idle` | `401` because no challenge session exists |
+
+After the existing **Connect** flow creates a valid challenge, the image request uses that browser's session and its `X-KL-ERP-Challenge` header. A successful image response is `200 image/png`. The guarded endpoints return `403` for a missing local header or a rejected HTTPS origin. Avoid verbose curl modes or copying browser requests with cookies or challenge details.
 
 ### Verify the Render build locally
 
@@ -162,7 +205,7 @@ npm.cmd --prefix frontend run build:render
 .\.venv\Scripts\python.exe -m backend.deployment
 ```
 
-Open `http://127.0.0.1:10000`. On Linux, use `npm` and `.venv/bin/python` and set the build variable with `export VITE_PUBLIC_SITE_URL=https://klu-student-space.onrender.com`. Check `/health` and `/api/health` for JSON and `/api/captcha` for a JSON 404. Open **Student Workspace**, verify the sign-in page links to the official ERP, then import a sample record and check the dashboard. Verify that `/tools` opens after a refresh and `/sitemap.xml` uses the Render domain. On Render, resume the service first if it is suspended, deploy from the linked branch, and repeat these checks at the assigned HTTPS URL. [Search Console and sitemap setup](./SEO.md)
+Open `http://127.0.0.1:10000` to check the default flow. On Linux, use `npm` and `.venv/bin/python` and set the build variable with `export VITE_PUBLIC_SITE_URL=https://klu-student-space.onrender.com`. Check `/health` and `/api/health` for JSON, and open **Student Workspace** to verify the official ERP link and browser-only import. Verify that `/tools` opens after a refresh and `/sitemap.xml` uses the Render domain. On Render, resume the service first if it is suspended, deploy from the linked branch, and repeat these checks at the assigned HTTPS URL. [Search Console and sitemap setup](./SEO.md)
 
 ## Optional Google AdSense setup
 

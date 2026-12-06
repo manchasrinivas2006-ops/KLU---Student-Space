@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from hashlib import sha256
 from logging import getLogger
 from secrets import token_urlsafe
 from time import monotonic
@@ -25,13 +26,13 @@ class Sessions:
         self.idle = idle
         self.lifetime = lifetime
         self.limit = limit
-        self.entries: dict[str, Session] = {}
+        self.entries: dict[bytes, Session] = {}
 
     def create(self) -> str:
         if len(self.entries) >= self.limit:
             raise ErpError(429, 'The ERP session limit was reached. Close an unused session and try again.')
         key = token_urlsafe(32)
-        self.entries[key] = Session(self.factory())
+        self.entries[sha256(key.encode()).digest()] = Session(self.factory())
         return key
 
     def expired(self, session: Session) -> bool:
@@ -40,27 +41,35 @@ class Sessions:
 
     @asynccontextmanager
     async def use(self, key: str | None, *, activity: bool = False):
-        session = self.entries.get(key) if key else None
+        if not key:
+            yield None
+            return
+        digest = sha256(key.encode()).digest()
+        session = self.entries.get(digest)
         if session is None:
             yield None
             return
         async with session.lock:
-            if self.entries.get(key) is not session:
+            if self.entries.get(digest) is not session:
                 yield None
                 return
             if self.expired(session):
-                await self.remove(key, session)
+                await self._remove(digest, session)
                 yield None
                 return
             if activity:
                 session.activity = monotonic()
             yield session.adapter
 
-    async def remove(self, key: str, session: Session | None = None):
-        current = self.entries.get(key)
+    async def remove(self, key: str | None):
+        if key:
+            await self._remove(sha256(key.encode()).digest())
+
+    async def _remove(self, digest: bytes, session: Session | None = None):
+        current = self.entries.get(digest)
         if current is None or (session is not None and current is not session):
             return
-        self.entries.pop(key)
+        self.entries.pop(digest)
         try:
             await current.adapter.close()
         except Exception:
@@ -73,9 +82,9 @@ class Sessions:
                 return
             except TimeoutError:
                 pass
-            for key, session in tuple(self.entries.items()):
+            for digest, session in tuple(self.entries.items()):
                 if not session.lock.locked() and self.expired(session):
-                    await self.remove(key, session)
+                    await self._remove(digest, session)
 
     async def close(self):
-        await asyncio.gather(*(self.remove(key) for key in tuple(self.entries)))
+        await asyncio.gather(*(self._remove(digest) for digest in tuple(self.entries)))

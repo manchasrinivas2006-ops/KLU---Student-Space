@@ -28,6 +28,7 @@ export async function api(endpoint, { body, signal, timeout = 30000 } = {}) {
     response = await fetch(endpoint.path, {
       method: endpoint.method, headers, body: body ? JSON.stringify(body) : undefined,
       signal: requestSignal, cache: 'no-store', mode: 'same-origin', credentials: 'same-origin',
+      redirect: 'error', referrerPolicy: 'strict-origin',
     });
     raw = await response.text();
   } catch (error) {

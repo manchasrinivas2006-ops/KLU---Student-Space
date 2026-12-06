@@ -4,7 +4,13 @@ services:
     runtime: python
     plan: free
     buildCommand: >-
-      python -m pip install -r requirements-render.txt &&
+      if [ "${KL_ST_ENABLE_ERP_PROVIDER:-0}" = 1 ]; then
+        python -m pip install -r requirements.txt &&
+        python -m playwright install --only-shell chromium &&
+        python -m backend.check_chromium;
+      else
+        python -m pip install -r requirements-render.txt;
+      fi &&
       npm --prefix frontend ci --include=dev &&
       VITE_PUBLIC_SITE_URL="${VITE_PUBLIC_SITE_URL:-$RENDER_EXTERNAL_URL}" npm --prefix frontend run build:render
     startCommand: python -m backend.deployment
@@ -16,3 +22,5 @@ services:
         value: "24.22.1"
       - key: KL_ST_AUTH_STARTS_PER_MINUTE
         value: "120"
+      - key: PLAYWRIGHT_BROWSERS_PATH
+        value: "0"

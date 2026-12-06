@@ -23,6 +23,7 @@ from .web import LOCAL_HOSTS, create_http_app, https_origin
 
 UI_ORIGINS = {'http://127.0.0.1:5173', 'http://localhost:5173'}
 SESSION_COOKIE = 'kl_erp_session'
+PUBLIC_API = {('GET', '/api/health'), ('GET', '/api/auth/erp')}
 PROVIDER_FACTORY = 'KL_ERP_APPROVED_ADAPTER_FACTORY'
 PROVIDER_ORIGIN = 'KL_ERP_APPROVED_LOGIN_ORIGIN'
 PROVIDER_SUBMIT_URL = 'KL_ERP_APPROVED_SUBMIT_URL'
@@ -53,6 +54,8 @@ def create_app(
     relayed_login: bool = False,
     idle_seconds: float = 30 * 60,
     lifetime_seconds: float = 4 * 60 * 60,
+    hosted_guard: Callable[[Request], Response | None] | None = None,
+    trusted_hosts: tuple[str, ...] = LOCAL_HOSTS,
 ) -> FastAPI:
     configured = (adapter_factory, approved_login_origin, approved_submit_url)
     missing = [name for name, value in zip(PROVIDER_SETTINGS, configured) if not value]
@@ -79,6 +82,7 @@ def create_app(
         if https_origin(submit_url) != origin:
             raise ValueError(f'{PROVIDER_SUBMIT_URL} must be an approved HTTPS endpoint at {PROVIDER_ORIGIN}.')
     mode = ('relay' if relayed_login else 'direct') if adapter_factory else 'unconfigured'
+    session_cookie = '__Host-kl_erp_session' if hosted_guard else SESSION_COOKIE
 
     @asynccontextmanager
     async def lifespan(api: FastAPI):
@@ -109,16 +113,20 @@ def create_app(
             await reaper
             await store.close()
 
-    api = create_http_app(lifespan=lifespan)
-    api.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS, www_redirect=False)
+    api = create_http_app(lifespan=lifespan, redirect_slashes=hosted_guard is None)
 
     @api.middleware('http')
     async def local_api(request: Request, call_next):
-        if request.url.path == '/api' or request.url.path.startswith('/api/'):
+        path = request.url.path
+        if (path == '/api' or path.startswith('/api/')) and (request.method, path) not in PUBLIC_API:
             caller_origin = request.headers.get('origin')
-            if request.headers.get('x-kl-erp-local') != '1' or (caller_origin is not None and caller_origin not in UI_ORIGINS):
-                return JSONResponse({'detail': 'Use the local KL ERP application.'}, status_code=403,
+            if request.headers.getlist('x-kl-erp-local') != ['1'] or (
+                hosted_guard is None and caller_origin is not None and caller_origin not in UI_ORIGINS
+            ):
+                return JSONResponse({'detail': 'Use the KLU ST application.' if hosted_guard else 'Use the local KL ERP application.'}, status_code=403,
                                     headers={'Cache-Control': 'no-store'})
+            if hosted_guard and (denial := hosted_guard(request)) is not None:
+                return denial
         try:
             response = await call_next(request)
         except Exception as error:
@@ -127,6 +135,8 @@ def create_app(
             response = JSONResponse({'detail': 'The ERP operation failed. Try again.'}, status_code=500)
         response.headers['Cache-Control'] = 'no-store'
         return response
+
+    api.add_middleware(TrustedHostMiddleware, allowed_hosts=trusted_hosts, www_redirect=False)
 
     @api.exception_handler(ErpError)
     async def erp_error(_: Request, error: ErpError):
@@ -171,7 +181,7 @@ def create_app(
         store = request.app.state.sessions
         if store is None:
             raise ErpError(401, 'An active ERP sign-in is required.')
-        key = request.cookies.get(SESSION_COOKIE)
+        key = request.cookies.get(session_cookie)
         async with store.use(key, activity=True) as adapter:
             if adapter is None:
                 raise ErpError(401, 'An active ERP sign-in is required.')
@@ -187,7 +197,7 @@ def create_app(
         store = request.app.state.sessions
         if store is None:
             raise ErpError(503, provider_error)
-        key = request.cookies.get(SESSION_COOKIE)
+        key = request.cookies.get(session_cookie)
         async with store.use(key, activity=True) as adapter:
             if adapter is not None:
                 current = await read_provider_status(adapter.connect)
@@ -202,8 +212,8 @@ def create_app(
         except BaseException:
             await store.remove(key)
             raise
-        response.set_cookie(SESSION_COOKIE, key, httponly=True, samesite='strict',
-                            secure=request.url.scheme == 'https')
+        response.set_cookie(session_cookie, key, httponly=True, samesite='strict',
+                            secure=hosted_guard is not None or request.url.scheme == 'https')
         return status
 
     @api.get('/api/status', response_model=LoginStatus)
@@ -211,7 +221,7 @@ def create_app(
         store = request.app.state.sessions
         if store is None:
             return login_status(SessionStatus(state='idle', message=provider_error))
-        key = request.cookies.get(SESSION_COOKIE)
+        key = request.cookies.get(session_cookie)
         async with store.use(key) as adapter:
             if adapter is not None:
                 current = await read_provider_status(adapter.status)
@@ -227,7 +237,7 @@ def create_app(
         store = request.app.state.sessions
         if store is None:
             raise ErpError(503, provider_error)
-        key = request.cookies.get(SESSION_COOKIE)
+        key = request.cookies.get(session_cookie)
         async with store.use(key, activity=True) as adapter:
             if adapter is None:
                 raise ErpError(401, 'Sign in again to start a new verification challenge.')
@@ -248,7 +258,7 @@ def create_app(
             raise ErpError(503, provider_error)
         if mode != 'relay':
             raise ErpError(409, 'This approved provider handles sign-in directly.')
-        key = request.cookies.get(SESSION_COOKIE)
+        key = request.cookies.get(session_cookie)
         async with store.use(key, activity=True) as adapter:
             if not isinstance(adapter, RelayedErpAdapter):
                 raise ErpError(401, 'Sign in again to start a new verification challenge.')
@@ -329,7 +339,7 @@ def create_app(
     @api.post('/api/logout', response_model=LogoutResult)
     async def logout(request: Request, response: Response):
         store = request.app.state.sessions
-        key = request.cookies.get(SESSION_COOKIE)
+        key = request.cookies.get(session_cookie)
         outcome = LogoutResult(erp_logout_verified=False, message='The local ERP session ended.')
         if store is not None:
             async with store.use(key) as adapter:
@@ -338,8 +348,8 @@ def create_app(
                         outcome = await adapter.logout()
                     finally:
                         await store.remove(key)
-        response.delete_cookie(SESSION_COOKIE, httponly=True, samesite='strict',
-                               secure=request.url.scheme == 'https')
+        response.delete_cookie(session_cookie, httponly=True, samesite='strict',
+                               secure=hosted_guard is not None or request.url.scheme == 'https')
         return outcome
 
     return api
