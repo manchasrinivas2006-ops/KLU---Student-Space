@@ -148,6 +148,19 @@ test('hosted and local sign-in share the layout and dashboard without sharing cr
   assert.doesNotMatch(hosted, /ApprovedSignIn|type="password"|API\.login\b/);
 });
 
+test('ERP sign-in exposes stage progress and the hosted cold-start state', async () => {
+  const [entry, signIn, app, dashboard] = await Promise.all([
+    readFile(sourcePath('./main.jsx'), 'utf8'),
+    readFile(sourcePath('./ApprovedSignIn.jsx'), 'utf8'),
+    readFile(sourcePath('./PrivateApp.jsx'), 'utf8'),
+    readFile(sourcePath('./Dashboard.jsx'), 'utf8'),
+  ]);
+  assert.match(entry, /Server is waking up/);
+  assert.match(signIn, /Signing in\.\.\./);
+  assert.match(app, /Loading semesters\.\.\./);
+  assert.match(dashboard, /Fetching marks\.\.\./);
+});
+
 test('public policy states independent status, local tool handling, and advertising choices', async () => {
   const page = await readFile(sourcePath('./PublicSite.jsx'), 'utf8');
   assert.match(page, /not operated, endorsed or authorized by KL University/i);

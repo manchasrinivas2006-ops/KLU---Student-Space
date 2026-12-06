@@ -25,6 +25,7 @@ from .student_profile import AcademicProfile, PROFILE_FIELDS, academic_profile
 
 ERP_URL = 'https://newerp.kluniversity.in/'
 LOGIN_SELECTOR = '#loginFormCaptcha-image, #loginFormPasswordID'
+MARKS_CACHE_TTL_SECONDS = 30
 EVALUATION_DETAILS = Path(__file__).with_name('evaluation_details.js').read_text(encoding='utf-8')
 INTERNALS_ROUTE = re.compile(r'\binternals\b|internal[\s_/-]*marks', re.I)
 REPORT_ROUTES = {
@@ -108,6 +109,7 @@ class PageActivity:
         self.started_count = 0
         self.failure_status: int | None = None
         self.request_failed = False
+        self.changed = asyncio.Event()
 
     def __enter__(self):
         self.page.on('request', self.started)
@@ -127,11 +129,13 @@ class PageActivity:
             self.started_count += 1
             self.pending.add(request)
             self.last_change = monotonic()
+            self.changed.set()
 
     def finished(self, request: Request):
         if request in self.pending:
             self.pending.remove(request)
             self.last_change = monotonic()
+            self.changed.set()
 
     def failed(self, request: Request):
         if request in self.pending and 'ERR_ABORTED' not in (request.failure or ''):
@@ -142,8 +146,22 @@ class PageActivity:
         if response.request in self.pending and response.status >= 400:
             self.failure_status = response.status
 
-    def settled(self):
-        return not self.pending and monotonic() - self.last_change >= 0.7
+    async def wait_for_settled(self, timeout: float) -> bool:
+        deadline = monotonic() + timeout
+        while True:
+            quiet = 0.7 - (monotonic() - self.last_change)
+            if not self.pending and quiet <= 0:
+                return True
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                return False
+            self.changed.clear()
+            try:
+                wait = remaining if self.pending else min(remaining, max(quiet, 0.01))
+                await asyncio.wait_for(self.changed.wait(), timeout=wait)
+            except TimeoutError:
+                if not self.pending and monotonic() - self.last_change >= 0.7:
+                    return True
 
 
 class BrowserAdapter:
@@ -160,6 +178,8 @@ class BrowserAdapter:
         self.course_names: dict[tuple[str, str], dict[str, str]] = {}
         self.cache_period: tuple[str, str] | None = None
         self.dashboard_cache: dict[tuple[str, str, bool], DashboardData] = {}
+        self.dashboard_cache_expiry: dict[tuple[str, str, bool], float] = {}
+        self.marks_cache: dict[tuple[str, str], tuple[float, list[Mark]]] = {}
         self.handout_sources: dict[tuple[str, str], dict[str, set[str]]] = {}
         self.plan_cache = {}
         self.attendance_cache: dict[tuple[str, str], list[AttendanceRecord] | None] = {}
@@ -344,27 +364,27 @@ class BrowserAdapter:
         internals = await entry('internals')
         if not internals and (courses := await entry('courses')):
             await courses.click()
-            deadline = monotonic() + 3
-            while monotonic() < deadline and internals is None:
-                internals = await entry('internals')
-                if internals is None:
-                    await asyncio.sleep(0.15)
-        if internals:
+            for frame in self.frames:
+                with suppress(Error):
+                    await frame.get_by_text(LABELS['internals']).filter(visible=True).first.wait_for(timeout=3000)
+            internals = await entry('internals')
+        if not internals:
+            raise ErpError(502, 'Could not identify the ERP filters. Open Courses → Internals in the ERP window, then retry.')
+        with PageActivity(self.page) as activity:
             await internals.click()
-        deadline = monotonic() + 5
-        while monotonic() < deadline:
-            await self.require_session()
-            with suppress(Error):
-                if form := await self.find_form():
+            if not await activity.wait_for_settled(5):
+                raise ErpError(504, 'ERP did not finish opening internal marks. Try again.')
+        await self.require_session()
+        with suppress(Error):
+            if form := await self.find_form():
+                self.form_url = form[0].url
+                return form
+            if not selector('internals_page'):
+                form = await self.find_form(after_opening_internals=True)
+                if form and (route := self.route(form[0])) not in original_routes:
+                    self.internals_route = route
                     self.form_url = form[0].url
                     return form
-                if internals and not selector('internals_page'):
-                    form = await self.find_form(after_opening_internals=True)
-                    if form and (route := self.route(form[0])) not in original_routes:
-                        self.internals_route = route
-                        self.form_url = form[0].url
-                        return form
-            await asyncio.sleep(0.2)
         raise ErpError(502, 'Could not identify the ERP filters. Open Courses → Internals in the ERP window, then retry.')
 
     async def options(self, select: Locator) -> tuple[list[Option], str]:
@@ -385,14 +405,12 @@ class BrowserAdapter:
         return options, selected
 
     async def wait_for_filters(self, activity: PageActivity):
-        deadline = monotonic() + 10
-        while monotonic() < deadline:
-            await self.require_session()
-            if activity.settled():
-                with suppress(Error):
-                    if form := await self.find_form():
-                        return form
-            await asyncio.sleep(0.15)
+        if not await activity.wait_for_settled(10):
+            raise ErpError(504, 'ERP did not finish updating its filters. Try again.')
+        await self.require_session()
+        with suppress(Error):
+            if form := await self.find_form():
+                return form
         raise ErpError(504, 'ERP did not finish updating its filters. Try again.')
 
     async def select(self, locator: Locator, requested: str, label: str):
@@ -405,7 +423,7 @@ class BrowserAdapter:
                 return await self.wait_for_filters(activity)
         return await self.find_form()
 
-    @measured('academic_period_filters')
+    @measured('year_semester_options_load')
     async def filters(self, year: str | None = None) -> Filters:
         async with self.lock:
             try:
@@ -415,10 +433,11 @@ class BrowserAdapter:
                     if form is None:
                         raise ErpError(502, 'ERP filter controls changed. Try again.')
                     _, year_control, semester_control, _ = form
-                years, current_year = await self.options(year_control)
+                (years, current_year), (semesters, current_semester) = await asyncio.gather(
+                    self.options(year_control), self.options(semester_control),
+                )
                 if year is not None and year != current_year:
                     raise ErpError(502, 'ERP did not retain the selected academic year.')
-                semesters, current_semester = await self.options(semester_control)
                 return Filters(academic_years=years, semesters=semesters, academic_year=current_year, semester=current_semester)
             except Error:
                 await self.require_session()
@@ -441,19 +460,24 @@ class BrowserAdapter:
         key = (selection.academic_year, selection.semester)
         if self.cache_period != key:
             self.dashboard_cache.clear()
+            self.dashboard_cache_expiry.clear()
             self.attendance_cache.clear()
             self.timetable_cache.clear()
             self.course_names.clear()
             self.handout_sources.clear()
             self.plan_cache.clear()
+            self.marks_cache.clear()
             self.cache_period = key
         if selection.refresh:
             if module in {'internals', 'plans'}:
                 self.dashboard_cache.pop((*key, True), None)
+                self.dashboard_cache_expiry.pop((*key, True), None)
                 if module == 'plans':
                     self.plan_cache.clear()
             if module == 'internals':
                 self.dashboard_cache.pop((*key, False), None)
+                self.dashboard_cache_expiry.pop((*key, False), None)
+                self.marks_cache.pop(key, None)
                 self.handout_sources.pop(key, None)
             if module == 'attendance':
                 self.attendance_cache.pop(key, None)
@@ -495,12 +519,21 @@ class BrowserAdapter:
     async def no_records(self, root: Locator) -> bool:
         return bool(await root.get_by_text(NO_RECORDS).filter(visible=True).count())
 
+    @measured('marks_fetch')
     async def fetch(self, selection: Search) -> list[Mark]:
         async with self.lock:
+            await self.require_session()
+            key = self.prepare_period_cache(selection, 'internals')
+            cached = self.marks_cache.get(key)
+            if cached and cached[0] > monotonic() and not selection.refresh:
+                await self.validate_cached_session()
+                return [mark.model_copy(deep=True) for mark in cached[1]]
             _, marks, _, _, _ = await self.read_internals(selection)
+            self.marks_cache[key] = (
+                monotonic() + MARKS_CACHE_TTL_SECONDS, [mark.model_copy(deep=True) for mark in marks],
+            )
             return marks
 
-    @measured('internals_fetch')
     async def read_internals(self, selection: Search, *, include_handouts: bool = False):
         try:
             frame, year, _, _ = await self.internals_form()
@@ -526,6 +559,9 @@ class BrowserAdapter:
                 await search.click()
                 result = await self.wait_for_courses(frame, year_label, sem_label, activity)
             if result is None:
+                self.marks_cache[(selection.academic_year, selection.semester)] = (
+                    monotonic() + MARKS_CACHE_TTL_SECONDS, [],
+                )
                 return [], [], {}, year_label, sem_label
             table, courses = result
             sources = {}
@@ -557,6 +593,9 @@ class BrowserAdapter:
                     if isinstance(response, BaseException):
                         raise response
                     marks.extend(response)
+            self.marks_cache[(selection.academic_year, selection.semester)] = (
+                monotonic() + MARKS_CACHE_TTL_SECONDS, [mark.model_copy(deep=True) for mark in marks],
+            )
             return courses, marks, sources, year_label, sem_label
         except Error:
             await self.require_session()
@@ -713,25 +752,23 @@ class BrowserAdapter:
 
     async def wait_report(self, page: Page, kind: str, activity: PageActivity, before: str, old_table):
         tables = self.report_tables(page, kind)
-        deadline = monotonic() + 12
-        while monotonic() < deadline:
+        settled = await activity.wait_for_settled(12)
+        await self.report_session(page, activity.failure_status)
+        if activity.request_failed:
+            raise ErpError(502, f'The connection to ERP was interrupted while loading {kind}.')
+        if settled:
             try:
-                await self.report_session(page, activity.failure_status)
-                if activity.request_failed:
-                    raise ErpError(502, f'The connection to ERP was interrupted while loading {kind}.')
-                if activity.settled():
-                    html = await self.visible_tables(tables)
-                    replaced = old_table is not None and not await self.table_is_attached(old_table)
-                    grids = self.report_grid(html, kind)
-                    if grids and (html != before or replaced):
-                        return html, True
-                    root = page.locator(selector(f'{kind}_results') or 'body')
-                    if not grids and await self.no_records(root):
-                        return html, False
+                html = await self.visible_tables(tables)
+                replaced = old_table is not None and not await self.table_is_attached(old_table)
+                grids = self.report_grid(html, kind)
+                if grids and (html != before or replaced):
+                    return html, True
+                root = page.locator(selector(f'{kind}_results') or 'body')
+                if not grids and await self.no_records(root):
+                    return html, False
             except Error:
                 if page.is_closed():
                     raise
-            await asyncio.sleep(0.15)
         if activity.pending or not activity.started_count:
             raise ErpError(504, f'ERP did not finish loading {kind}. Try again.')
         raise ErpError(502, f'ERP completed the search but returned no recognizable {kind} results grid.')
@@ -951,9 +988,8 @@ class BrowserAdapter:
 
     @staticmethod
     async def wait_academic_view(activity: PageActivity):
-        async with asyncio.timeout(8):
-            while not activity.settled():
-                await asyncio.sleep(0.12)
+        if not await activity.wait_for_settled(8):
+            raise TimeoutError
 
     @measured('evaluation_plan_document')
     async def academic_document(self, url: str):
@@ -980,15 +1016,17 @@ class BrowserAdapter:
         finally:
             await response.dispose()
 
-    @measured('internals_module_fetch')
+    @measured('marks_fetch')
     async def internals_dashboard(self, selection: Search) -> DashboardData:
         async with self.lock:
             await self.require_session()
             key = self.prepare_period_cache(selection, 'internals')
             cache_key = (*key, False)
-            if cache_key in self.dashboard_cache:
+            if self.dashboard_cache_expiry.get(cache_key, 0) > monotonic():
                 await self.validate_cached_session()
                 return self.dashboard_cache[cache_key].model_copy(deep=True)
+            self.dashboard_cache.pop(cache_key, None)
+            self.dashboard_cache_expiry.pop(cache_key, None)
             course_rows, marks, handouts, year, semester = await self.read_internals(selection, include_handouts=True)
             courses: dict[str, AcademicCourse] = {}
             for row in course_rows:
@@ -1010,6 +1048,7 @@ class BrowserAdapter:
             self.handout_sources[key] = handouts
             await self.require_session()
             self.dashboard_cache[cache_key] = dashboard.model_copy(deep=True)
+            self.dashboard_cache_expiry[cache_key] = monotonic() + MARKS_CACHE_TTL_SECONDS
             return dashboard
 
     @measured('evaluation_plans_fetch')
@@ -1020,11 +1059,15 @@ class BrowserAdapter:
             key = self.prepare_period_cache(selection, 'plans')
             base_key = (*key, False)
             cache_key = (*key, True)
-            if base_key not in self.dashboard_cache:
+            if self.dashboard_cache_expiry.get(base_key, 0) <= monotonic():
+                self.dashboard_cache.pop(base_key, None)
+                self.dashboard_cache_expiry.pop(base_key, None)
                 raise ErpError(409, 'Load internal marks for this academic period before retrieving evaluation plans.')
             await self.validate_cached_session()
-            if cache_key in self.dashboard_cache:
+            if self.dashboard_cache_expiry.get(cache_key, 0) > monotonic():
                 return self.dashboard_cache[cache_key].model_copy(deep=True)
+            self.dashboard_cache.pop(cache_key, None)
+            self.dashboard_cache_expiry.pop(cache_key, None)
             dashboard = self.dashboard_cache[base_key].model_copy(deep=True)
             courses = {normalized(course.code): course for course in dashboard.courses}
             year, semester = dashboard.academic_year, dashboard.semester
@@ -1090,6 +1133,7 @@ class BrowserAdapter:
                 dashboard.warnings.append('Some ERP assessment limits are missing. The dashboard shows the scores it can verify.')
             await self.require_session()
             self.dashboard_cache[cache_key] = dashboard.model_copy(deep=True)
+            self.dashboard_cache_expiry[cache_key] = monotonic() + MARKS_CACHE_TTL_SECONDS
             return dashboard
 
     @measured('dashboard_fetch')
@@ -1110,25 +1154,23 @@ class BrowserAdapter:
         return dashboard
 
     async def wait_for_courses(self, frame: Frame, academic_year: str, semester: str, activity: PageActivity):
-        deadline = monotonic() + 15
-        while monotonic() < deadline:
-            await self.require_session()
-            if activity.settled():
-                with suppress(Error):
-                    if frame in self.frames and await self.on_internals(frame):
-                        table = await unique(self.results_table(frame))
-                        if table:
-                            if await frame.locator('.pagination .next:not(.disabled):visible').count():
-                                raise ErpError(502, 'ERP returned paginated courses. This fetcher cannot verify every page.')
-                            html = await table.evaluate('''el => {
-                                const copy = el.cloneNode(true);
-                                for (const link of copy.querySelectorAll('a[href]')) link.removeAttribute('href');
-                                return copy.outerHTML;
-                            }''')
-                            return table, parse_courses(html, academic_year, semester)
-                        if await self.no_records(frame.locator(selector('results') or 'body')):
-                            return None
-            await asyncio.sleep(0.15)
+        if not await activity.wait_for_settled(15):
+            raise ErpError(504, 'Could not verify new results for the selected period. Review the search result in the ERP window.')
+        await self.require_session()
+        with suppress(Error):
+            if frame in self.frames and await self.on_internals(frame):
+                table = await unique(self.results_table(frame))
+                if table:
+                    if await frame.locator('.pagination .next:not(.disabled):visible').count():
+                        raise ErpError(502, 'ERP returned paginated courses. This fetcher cannot verify every page.')
+                    html = await table.evaluate('''el => {
+                        const copy = el.cloneNode(true);
+                        for (const link of copy.querySelectorAll('a[href]')) link.removeAttribute('href');
+                        return copy.outerHTML;
+                    }''')
+                    return table, parse_courses(html, academic_year, semester)
+                if await self.no_records(frame.locator(selector('results') or 'body')):
+                    return None
         raise ErpError(504, 'Could not verify new results for the selected period. Review the search result in the ERP window.')
 
     async def component_marks(self, link: Locator, course: Course, assessment: str) -> list[Mark]:
@@ -1182,12 +1224,9 @@ class BrowserAdapter:
                 return True
             for frame in self.frames:
                 if await self.submit_logout(frame):
-                    deadline = monotonic() + 8
-                    while monotonic() < deadline:
-                        if await self.on_login():
-                            return True
-                        await asyncio.sleep(0.2)
-                    return False
+                    with suppress(Error):
+                        await self.page.locator(LOGIN_SELECTOR).first.wait_for(state='visible', timeout=8000)
+                    return await self.on_login()
         return False
 
     async def submit_logout(self, frame: Frame) -> bool:
@@ -1235,6 +1274,8 @@ class BrowserAdapter:
         self.profile_cache = None
         self.cache_period = None
         self.dashboard_cache.clear()
+        self.dashboard_cache_expiry.clear()
+        self.marks_cache.clear()
         self.handout_sources.clear()
         self.plan_cache.clear()
         self.attendance_cache.clear()

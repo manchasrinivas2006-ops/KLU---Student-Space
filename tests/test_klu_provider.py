@@ -1,13 +1,15 @@
 import os
 import unittest
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs
 
 import httpx
 
 from backend.__main__ import create_app_from_environment
-from backend.klu_provider import KluErpAdapter, KluHttpAuthentication
+from backend.klu_provider import (
+    KluErpAdapter, KluHttpAuthentication, close_provider_browser, route_lightweight_resources,
+)
 from backend.main import PROVIDER_FACTORY, PROVIDER_ORIGIN, PROVIDER_SUBMIT_URL, create_app
 from backend.models import API_VERSION, ErpError, LoginCredentials, SessionStatus
 
@@ -94,6 +96,7 @@ def credentials(challenge_id, mfa_code=None):
 
 class ProviderTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        self.addAsyncCleanup(close_provider_browser)
         self.erp = MockErp()
         self.auth = self.erp.authentication()
         self.addAsyncCleanup(self.auth.close)
@@ -153,6 +156,67 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
         }])
         self.assertFalse(list(self.auth.client.cookies.jar))
         self.assertTrue(self.auth.client.is_closed)
+
+    async def test_shared_chromium_uses_a_fresh_context_for_each_sign_in(self):
+        manager = AsyncMock()
+        browser = manager.start.return_value.chromium.launch.return_value
+        browser.is_connected = MagicMock(return_value=True)
+        contexts = [AsyncMock(), AsyncMock()]
+        browser.new_context.side_effect = contexts
+        pages = [AsyncMock(), AsyncMock()]
+        for context, page in zip(contexts, pages):
+            context.new_page.return_value = page
+            page.url = ORIGIN + '/test-landing'
+            page.goto.return_value.ok = True
+        second_auth = MockErp().authentication()
+        self.addAsyncCleanup(second_auth.close)
+
+        with patch('backend.klu_provider.async_playwright', return_value=manager):
+            for auth in (self.auth, second_auth):
+                challenge = (await auth.connect()).challenge
+                await auth.submit(credentials(challenge.id))
+                self.assertIs(await auth.verified_page(), pages[(0 if auth is self.auth else 1)])
+
+        manager.start.assert_awaited_once()
+        browser.new_context.assert_awaited_with(accept_downloads=False)
+        self.assertEqual(browser.new_context.await_count, 2)
+        self.assertIsNot(contexts[0], contexts[1])
+        self.assertIsNot(pages[0], pages[1])
+        await self.auth.close()
+        await second_auth.close()
+        contexts[0].close.assert_awaited_once()
+        contexts[1].close.assert_awaited_once()
+
+    async def test_browser_blocks_heavy_resources_but_keeps_official_captcha(self):
+        image = AsyncMock()
+        image.request.resource_type = 'image'
+        image.request.url = ORIGIN + '/assets/banner.png'
+        await route_lightweight_resources(image)
+        image.abort.assert_awaited_once()
+
+        captcha = AsyncMock()
+        captcha.request.resource_type = 'image'
+        captcha.request.url = ORIGIN + '/captcha/image.png'
+        await route_lightweight_resources(captcha)
+        captcha.fallback.assert_awaited_once()
+
+        font = AsyncMock()
+        font.request.resource_type = 'font'
+        font.request.url = ORIGIN + '/assets/font.woff'
+        await route_lightweight_resources(font)
+        font.abort.assert_awaited_once()
+
+    async def test_timing_logs_include_only_fixed_stage_names_and_durations(self):
+        with self.assertLogs('klu.performance', level='INFO') as captured:
+            challenge = (await self.auth.connect()).challenge
+            await self.auth.submit(credentials(challenge.id))
+
+        output = '\n'.join(captured.output)
+        self.assertRegex(output, r'KLU_PERF stage=captcha_fetch duration_ms=\d+\.\d')
+        self.assertRegex(output, r'KLU_PERF stage=login_submit duration_ms=\d+\.\d')
+        self.assertNotIn('fixture-password', output)
+        self.assertNotIn('fixture-captcha', output)
+        self.assertNotIn('test-session', output)
 
     async def test_wrong_captcha(self):
         first = (await self.auth.connect()).challenge
@@ -229,6 +293,14 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_hosted_provider_limits_active_sessions_to_bound_browser_memory(self):
+        auth = MockErp().authentication()
+        app = create_app(lambda: KluErpAdapter(auth), approved_login_origin=ORIGIN,
+                         approved_submit_url=ORIGIN + ACTION, relayed_login=True,
+                         hosted_guard=lambda _: None)
+        async with app.router.lifespan_context(app):
+            self.assertEqual(app.state.sessions.limit, 1)
+
     async def test_required_environment_settings(self):
         settings = {PROVIDER_ORIGIN: ORIGIN, PROVIDER_SUBMIT_URL: ORIGIN + ACTION,
                     PROVIDER_FACTORY: 'backend.klu_provider:create_provider'}

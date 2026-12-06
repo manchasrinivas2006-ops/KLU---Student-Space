@@ -102,7 +102,8 @@ def create_app(
                 raise ErpError(503, f'{PROVIDER_FACTORY} must support CAPTCHA bytes and local credential submission.')
             return adapter
 
-        store = Sessions(approved_adapter, idle=idle_seconds, lifetime=lifetime_seconds)
+        store = Sessions(approved_adapter, idle=idle_seconds, lifetime=lifetime_seconds,
+                         limit=1 if hosted_guard is not None else 8)
         api.state.sessions = store
         stop = asyncio.Event()
         reaper = asyncio.create_task(store.reap(stop))
@@ -112,6 +113,9 @@ def create_app(
             stop.set()
             await reaper
             await store.close()
+            shutdown = getattr(adapter_factory, 'shutdown', None)
+            if callable(shutdown):
+                await shutdown()
 
     api = create_http_app(lifespan=lifespan, redirect_slashes=hosted_guard is None)
 

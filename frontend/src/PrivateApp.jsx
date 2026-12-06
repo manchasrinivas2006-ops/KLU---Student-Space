@@ -200,7 +200,7 @@ export function PrivateApp() {
     startModule(active, name, true);
   }, [filters.academic_year, filters.semester, startModule]);
 
-  const loadFilters = useCallback(() => run('Reading ERP filters…', async () => {
+  const loadFilters = useCallback(() => run('Loading semesters...', async () => {
     const next = await api(API.filters);
     const latestYear = latestAcademicYear(next.academic_years);
     const selectedYear = latestYear?.value ?? next.academic_year;
@@ -234,7 +234,7 @@ export function PrivateApp() {
       loadFilters();
       return;
     }
-    run('Checking academic period…', async () => {
+    run('Loading semesters...', async () => {
       const next = await api(API.selectYear, { body: { academic_year: selection.academic_year } });
       const offered = next.academic_year === selection.academic_year &&
         next.semesters.some(({ value }) => value === selection.semester);
@@ -268,7 +268,7 @@ export function PrivateApp() {
   }, [pending, session.feedback?.code]);
 
   const startSignIn = useCallback(() => {
-    run('Requesting an ERP CAPTCHA…', async () => {
+    run('Signing in...', async () => {
       setSession(await api(API.connect));
       setReachable(true);
       setStatusError('');
@@ -304,7 +304,7 @@ export function PrivateApp() {
 
   async function submitApproved(url, body, id, selection) {
     if (session.mode === 'relay') {
-      await run('Signing in to ERP…', async () => {
+      await run('Signing in...', async () => {
         const result = api(API.login, { body: Object.fromEntries(body), timeout: 75000 });
         body.delete('password');
         body.delete('verification_code');
@@ -350,7 +350,7 @@ export function PrivateApp() {
     setTimetable(null);
     setModuleStatus(emptyModules());
     setRefreshedAt(null);
-    run('Reading semesters…', async () => {
+    run('Loading semesters...', async () => {
       setFilters(await api(API.selectYear, { body: { academic_year } }));
     });
   }

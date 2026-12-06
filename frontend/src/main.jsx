@@ -21,23 +21,32 @@ if (!isPublicRoute(path) && !privateRoute) {
   document.title = 'Page not found · KLU ST';
 }
 
+const root = import.meta.hot?.data.root ?? createRoot(rootElement);
+
 async function start() {
   let hostedErp = false;
+  let wakeupTimer;
   if (privateRoute && import.meta.env.MODE === 'render' && window.location.protocol === 'https:') {
+    root.render(<p role="status" data-startup>Connecting to KLU ST…</p>);
+    wakeupTimer = setTimeout(() => {
+      if (rootElement.querySelector('[data-startup]')) {
+        root.render(<p role="status" data-startup>Server is waking up…</p>);
+      }
+    }, 2000);
     try {
-      const status = await api(API.status, { timeout: 10000 });
+      const status = await api(API.status, { timeout: 90000 });
       hostedErp = status?.mode === 'relay' && status.api_version === API.version;
     } catch { /* Keep official ERP sign-in and record import available. */ }
   }
+  clearTimeout(wakeupTimer);
   const RouteComponent = privateRoute
     ? (localErp || hostedErp ? (await import('./PrivateApp.jsx')).PrivateApp : (await import('./PublicWorkspace.jsx')).PublicWorkspace)
     : (await import('./PublicSite.jsx')).PublicSite;
   const element = privateRoute
     ? <RouteComponent />
     : <RouteComponent path={path} />;
-  const root = import.meta.hot?.data.root ?? createRoot(rootElement);
   root.render(element);
-  if (import.meta.hot) import.meta.hot.dispose((data) => { data.root = root; });
 }
 
+if (import.meta.hot) import.meta.hot.dispose((data) => { data.root = root; });
 void start();

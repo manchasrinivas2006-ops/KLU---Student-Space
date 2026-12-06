@@ -82,7 +82,9 @@ function subjectAccent(code) {
 }
 
 function ModuleMessage({ status, label, onRetry }) {
-  if (status?.state === 'loading') return <p className="module-message" role="status">Loading {label}…</p>;
+  if (status?.state === 'loading') return <p className="module-message" role="status">
+    {label === 'marks' ? 'Fetching marks...' : `Loading ${label}…`}
+  </p>;
   if (status?.state === 'error') return <div className="module-message module-error" role="alert">
     <span>{status.error}</span><button className="secondary" type="button" onClick={onRetry}>Retry {label}</button>
   </div>;
@@ -203,7 +205,7 @@ function Today({ data, target, attendance, openTab, term, refreshDate, timetable
       <section className="dashboard-panel bento-internals">
         <div className="panel-heading"><div><span className="module-kicker">COURSE PERFORMANCE</span><h3>Internals</h3></div>
           <button className="text-button" type="button" onClick={() => openTab('internals')}>All courses <span aria-hidden="true">↗</span></button></div>
-        <ModuleMessage status={moduleStatus.internals} label="internals" onRetry={() => onRetryModule('internals')} />
+        <ModuleMessage status={moduleStatus.internals} label="marks" onRetry={() => onRetryModule('internals')} />
         {!internalsReady ? moduleStatus.internals.state === 'idle'
           ? <p className="empty-copy">Load an academic period to see internal marks.</p> : null
           : summaries.length ? <ul className="overview-list">{summaries.slice(0, 4).map(({ course, total }) =>
@@ -474,6 +476,9 @@ export function Dashboard({
           <option disabled value="">Semester</option>{filters.semesters.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</select></label>
         <button className="period-submit" disabled={!!busy || loadingReports || !filters.academic_year || !filters.semester}>{imported ? 'Import updated records' : data ? 'Refresh records' : 'Load records'} <span aria-hidden="true">↗</span></button>
       </form>
+      {!!busy && <p className="module-message" role="status">{busy}</p>}
+      {tab !== 'today' && moduleStatus.internals.state === 'loading' &&
+        <p className="module-message" role="status">Fetching marks...</p>}
       {onExport && <button className="secondary no-print" type="button" onClick={onExport}>Export records (JSON)</button>}
       {!busy && !filters.academic_years.length && <button className="secondary reload-filters no-print" type="button" onClick={onReloadFilters}>Reload ERP filters</button>}
       {!!error && <p className="dashboard-error no-print" role="alert">{error}</p>}
@@ -483,7 +488,6 @@ export function Dashboard({
       {tab === 'weekly' && <Timetable timetable={schedule} status={moduleStatus.timetable} campus={profile?.campus}
         onRefresh={() => onRetryModule('timetable')} />}
       <div hidden={tab !== 'internals'} className="internals-view">
-        <ModuleMessage status={moduleStatus.internals} label="internals" onRetry={() => onRetryModule('internals')} />
         <ModuleMessage status={moduleStatus.plans} label="evaluation plans" onRetry={() => onRetryModule('plans')} />
         {report && (moduleStatus.internals.state === 'ready' || report.courses.length) ? <Internals data={report} />
           : moduleStatus.internals.state === 'idle' && <p className="empty-panel">Choose an academic period to load internals.</p>}

@@ -129,7 +129,7 @@ export function ApprovedSignIn({ session, reachable, busy, pending, statusUnavai
           : feedbackMessages[feedback.code]}
       </p>}
       {configured && providerMfa && !!loginUrl && <ProviderFrame url={loginUrl} title="University verification" />}
-      {pending && !providerMfa && <p role="status" className="loading"><span aria-hidden="true" />Waiting for ERP sign-in…</p>}
+      {pending && !providerMfa && <p role="status" className="loading"><span aria-hidden="true" />Signing in...</p>}
       {expired && !pending && !providerMfa && feedback?.code !== 'challenge_expired' && (
         <p role="status" className="error">The CAPTCHA expired. Refresh it to continue.</p>
       )}

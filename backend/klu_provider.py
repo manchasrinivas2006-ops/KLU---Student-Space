@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import re
@@ -10,12 +11,12 @@ from time import time_ns
 
 import httpx
 from bs4 import BeautifulSoup, Tag
-from playwright.async_api import Error as BrowserError, Page, async_playwright
+from playwright.async_api import Browser, BrowserContext, Error as BrowserError, Page, async_playwright
 
 from .approved import ApprovedBrowserAdapter
 from .browser import ERP_URL, official
 from .models import ErpError, LoginChallenge, LoginCredentials, LoginFeedback, SessionStatus
-from .performance import measured
+from .performance import measured, timed
 
 
 FORM_SELECTOR = 'form#login-form'
@@ -32,6 +33,63 @@ MFA_LOOKUP = re.compile(
     r'''type:\s*['"]POST['"],\s*data:\s*\{\s*['"]([^'"]+)['"]:\s*username\s*\}''',
 )
 CHALLENGE_TTL = timedelta(minutes=5)
+BLOCKED_RESOURCES = {'image', 'font', 'media'}
+
+
+class ChromiumRuntime:
+    def __init__(self):
+        self.lock = asyncio.Lock()
+        self.playwright = None
+        self.browser: Browser | None = None
+
+    async def get_browser(self) -> Browser:
+        async with self.lock:
+            if self.browser is not None and self.browser.is_connected():
+                return self.browser
+            if self.playwright is None:
+                with timed('browser_launch'):
+                    self.playwright = await async_playwright().start()
+                    self.browser = await self.playwright.chromium.launch(
+                        headless=True, args=['--disable-dev-shm-usage'],
+                    )
+            else:
+                with timed('browser_launch'):
+                    self.browser = await self.playwright.chromium.launch(
+                        headless=True, args=['--disable-dev-shm-usage'],
+                    )
+            return self.browser
+
+    async def close(self):
+        async with self.lock:
+            if self.browser is not None:
+                try:
+                    await self.browser.close()
+                except BrowserError:
+                    pass
+                self.browser = None
+            if self.playwright is not None:
+                try:
+                    await self.playwright.stop()
+                except BrowserError:
+                    pass
+                self.playwright = None
+
+
+_chromium = ChromiumRuntime()
+
+
+async def close_provider_browser():
+    await _chromium.close()
+
+
+async def route_lightweight_resources(route):
+    request = route.request
+    captcha_image = (request.resource_type == 'image' and official(request.url)
+                     and 'captcha' in request.url.casefold())
+    if request.resource_type in BLOCKED_RESOURCES and not captcha_image:
+        await route.abort()
+    else:
+        await route.fallback()
 
 
 def official_url(base: httpx.URL, value: str) -> httpx.URL:
@@ -137,8 +195,7 @@ class KluHttpAuthentication:
         self.image: bytes | None = None
         self.mfa_student: str | None = None
         self.landing: httpx.URL | None = None
-        self.playwright = None
-        self.browser = None
+        self.context: BrowserContext | None = None
 
     async def request(self, method: str, url: httpx.URL, *, headers=None, data=None,
                       login_submit: bool = False) -> httpx.Response:
@@ -175,7 +232,7 @@ class KluHttpAuthentication:
             self.image = None
         return self.current
 
-    @measured('captcha_image')
+    @measured('captcha_fetch')
     async def load_image(self, url: httpx.URL) -> SessionStatus:
         response = await self.request('GET', url, headers={'Referer': str(self.form.page), 'Cache-Control': 'no-cache'})
         media_type = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
@@ -263,8 +320,9 @@ class KluHttpAuthentication:
         payload.update({form.fields['student_id']: student, form.fields['password']: credentials.password.get_secret_value(),
                         form.fields['verification_code']: verification, form.fields['mfa_code']: mfa_code if requires_mfa else ''})
         try:
-            response = await self.request('POST', form.action, data=payload, login_submit=True,
-                                          headers={'Origin': str(self.origin).rstrip('/'), 'Referer': str(form.page)})
+            with timed('login_submit'):
+                response = await self.request('POST', form.action, data=payload, login_submit=True,
+                                              headers={'Origin': str(self.origin).rstrip('/'), 'Referer': str(form.page)})
         finally:
             payload.clear()
 
@@ -286,14 +344,14 @@ class KluHttpAuthentication:
         self.mfa_student = None
         return SessionStatus(state='authenticated', message='Connected to KL ERP.')
 
-    @measured('playwright_authenticated_handoff')
     async def verified_page(self) -> Page:
         if self.landing is None:
             raise ErpError(401, 'An active ERP sign-in is required.')
         try:
-            self.playwright = await async_playwright().start()
-            self.browser = await self.playwright.chromium.launch(headless=True)
-            context = await self.browser.new_context(accept_downloads=False)
+            browser = await _chromium.get_browser()
+            context = await browser.new_context(accept_downloads=False)
+            self.context = context
+            await context.route('**/*', route_lightweight_resources)
             cookies = []
             for cookie in self.client.cookies.jar:
                 if cookie.is_expired():
@@ -309,11 +367,16 @@ class KluHttpAuthentication:
                 cookies.append(session_cookie)
             await context.add_cookies(cookies)
             page = await context.new_page()
-            response = await page.goto(str(self.landing), wait_until='domcontentloaded', timeout=25000)
+            with timed('post_login_navigation'):
+                response = await page.goto(str(self.landing), wait_until='domcontentloaded', timeout=25000)
             if response is None or not response.ok or not official(page.url):
                 raise ErpError(502, 'Could not open the signed-in ERP page.')
             return page
         except BrowserError:
+            if self.context is not None:
+                with suppress(BrowserError):
+                    await self.context.close()
+                self.context = None
             raise ErpError(502, 'Could not open the signed-in ERP page. Check the Playwright Chromium installation.') from None
         finally:
             self.client.cookies.clear()
@@ -330,14 +393,10 @@ class KluHttpAuthentication:
         try:
             await self.client.aclose()
         finally:
-            if self.browser:
+            if self.context:
                 with suppress(BrowserError):
-                    await self.browser.close()
-                self.browser = None
-            if self.playwright:
-                with suppress(BrowserError):
-                    await self.playwright.stop()
-                self.playwright = None
+                    await self.context.close()
+                self.context = None
 
 
 class KluErpAdapter(ApprovedBrowserAdapter):
@@ -370,3 +429,6 @@ def create_provider() -> KluErpAdapter:
     getLogger('httpcore').setLevel(WARNING)
     return KluErpAdapter(KluHttpAuthentication(os.environ['KL_ERP_APPROVED_LOGIN_ORIGIN'].strip(),
                                                 os.environ['KL_ERP_APPROVED_SUBMIT_URL'].strip()))
+
+
+create_provider.shutdown = close_provider_browser

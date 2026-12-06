@@ -1,7 +1,8 @@
 import unittest
 from hashlib import sha256
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from time import monotonic
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 from bs4 import BeautifulSoup
@@ -10,11 +11,64 @@ from playwright.async_api import Error as BrowserError, async_playwright
 from backend.academic import apply_timetable_configuration, handout_links, html_plan, parse_attendance, parse_timetable, pdf_plan, registered_courses
 from backend.browser import BrowserAdapter, PROFILE_URL, REPORT_ROUTES, erp_route
 from backend.main import create_app
-from backend.models import ErpError, Search
+from backend.models import ErpError, Mark, Search
 from backend.results import Course, parse_detail
 from backend.student_profile import academic_profile
 
 FIXTURES = Path(__file__).with_name('fixtures')
+
+
+class MarksCacheTests(unittest.IsolatedAsyncioTestCase):
+    async def test_filter_and_marks_stages_emit_duration_only_logs(self):
+        adapter = BrowserAdapter()
+        adapter.internals_form = AsyncMock(return_value=(None, object(), object(), None))
+        adapter.options = AsyncMock(side_effect=[
+            ([], ''), ([], ''),
+        ])
+        with self.assertLogs('klu.performance', level='INFO') as captured:
+            await adapter.filters()
+        self.assertRegex('\n'.join(captured.output),
+                         r'KLU_PERF stage=year_semester_options_load duration_ms=\d+\.\d')
+
+        adapter.require_session = AsyncMock()
+        adapter.read_internals = AsyncMock(return_value=([], [], {}, '2025-2026', 'Odd'))
+        selection = Search(academic_year='2025-2026', semester='Odd')
+        with self.assertLogs('klu.performance', level='INFO') as captured:
+            await adapter.internals_dashboard(selection)
+        self.assertRegex('\n'.join(captured.output), r'KLU_PERF stage=marks_fetch duration_ms=\d+\.\d')
+
+    async def test_marks_cache_is_session_local_expires_and_refresh_bypasses_it(self):
+        selection = Search(academic_year='2025-2026', semester='Odd')
+        key = (selection.academic_year, selection.semester)
+        cached_mark = Mark(course_code='TEST', obtained_marks='5')
+        adapter = BrowserAdapter()
+        adapter.cache_period = key
+        adapter.marks_cache[key] = (monotonic() + 30, [cached_mark])
+        adapter.require_session = AsyncMock()
+        adapter.validate_cached_session = AsyncMock()
+        adapter.read_internals = AsyncMock(return_value=([], [], {}, '', ''))
+
+        result = await adapter.fetch(selection)
+
+        self.assertEqual(result[0].obtained_marks, '5')
+        adapter.read_internals.assert_not_awaited()
+        result[0].obtained_marks = 'changed'
+        self.assertEqual(adapter.marks_cache[key][1][0].obtained_marks, '5')
+
+        other_session = BrowserAdapter()
+        other_session.require_session = AsyncMock()
+        other_session.validate_cached_session = AsyncMock()
+        other_session.read_internals = AsyncMock(return_value=([], [], {}, '', ''))
+        await other_session.fetch(selection)
+        other_session.read_internals.assert_awaited_once()
+
+        adapter.marks_cache[key] = (monotonic() - 1, [cached_mark])
+        await adapter.fetch(selection)
+        adapter.read_internals.assert_awaited_once()
+        adapter.read_internals.reset_mock()
+
+        await adapter.fetch(selection.model_copy(update={'refresh': True}))
+        adapter.read_internals.assert_awaited_once()
 
 
 class ErpReportFixtures(unittest.TestCase):
