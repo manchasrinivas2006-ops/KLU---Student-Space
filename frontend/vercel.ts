@@ -1,52 +1,57 @@
 import { deploymentEnv, type VercelConfig } from '@vercel/config/v1';
 import { PUBLIC_PATHS } from './src/public-routes.mjs';
 
-const apiPath = '^(/api(?:/.*)?)$';
-const apiDestination = 'https://klu-student-space-a21l.onrender.com$1';
-const proxySecret = 'x-kl-st-proxy-secret';
-const frontendHost = 'x-kl-st-frontend-host';
-const publicPages = PUBLIC_PATHS.filter((path) => path !== '/').map((path) => path.slice(1)).join('|');
+const workspaceCsp = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+  + "base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'none'; object-src 'none'";
 
 export const config: VercelConfig = {
   framework: 'vite',
   buildCommand: 'npm run build',
   outputDirectory: 'dist',
+  headers: [
+    {
+      source: '/api(/.*)?',
+      headers: [{ key: 'x-vercel-enable-rewrite-caching', value: '0' }],
+    },
+    {
+      source: '/app(/|/index\\.html)?',
+      headers: [
+        { key: 'Cache-Control', value: 'no-store' },
+        { key: 'Referrer-Policy', value: 'no-referrer' },
+        { key: 'Content-Security-Policy', value: workspaceCsp },
+      ],
+    },
+  ],
+  rewrites: ['/app', ...PUBLIC_PATHS.filter((path) => path !== '/')].map((source) => ({
+    source,
+    destination: `${source}/index.html`,
+  })),
   routes: [
     {
-      src: apiPath,
-      dest: apiDestination,
-      headers: { 'x-vercel-enable-rewrite-caching': '0', 'Cache-Control': 'no-store, private' },
+      src: '^(/api(?:/.*)?)$',
+      dest: 'https://klu-student-space-a21l.onrender.com$1',
       transforms: [
         {
           type: 'request.headers',
           op: 'set',
-          target: { key: proxySecret },
+          target: { key: 'x-kl-st-proxy-secret' },
           args: deploymentEnv('BACKEND_PROXY_SECRET'),
           env: ['BACKEND_PROXY_SECRET'],
         },
         {
           type: 'request.headers',
           op: 'set',
-          target: { key: frontendHost },
+          target: { key: 'x-kl-st-frontend-host' },
           args: deploymentEnv('KL_ST_FRONTEND_HOST'),
           env: ['KL_ST_FRONTEND_HOST'],
         },
+        {
+          type: 'response.headers',
+          op: 'set',
+          target: { key: 'Cache-Control' },
+          args: 'no-store, private',
+        },
       ],
     },
-    {
-      src: '^/app(?:/index\\.html|/)?$',
-      dest: '/app/index.html',
-      methods: ['GET', 'HEAD'],
-      headers: {
-        'Cache-Control': 'no-store',
-        'Referrer-Policy': 'no-referrer',
-        'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-          + "base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'none'; object-src 'none'",
-      },
-    },
-    { src: `^/(${publicPages})/?$`, dest: '/$1/index.html', methods: ['GET', 'HEAD'] },
-    { handle: 'filesystem' },
-    { handle: 'error' },
-    { src: '^/.*$', dest: '/404.html', status: 404 },
   ],
 };

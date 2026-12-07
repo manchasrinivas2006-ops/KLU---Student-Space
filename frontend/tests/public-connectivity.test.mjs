@@ -41,12 +41,19 @@ test('local ERP requests stay same-origin and retain the local guard header', as
 });
 
 test('Vercel rewrites API paths without a host condition and sets proxy headers from deployment env', () => {
+  assert.equal(config.routes.length, 1);
   const rule = config.routes[0];
-  assert.equal(Object.hasOwn(rule, 'has'), false);
+  assert.deepEqual(Object.keys(rule).sort(), ['dest', 'src', 'transforms']);
   const pattern = new RegExp(rule.src);
-  for (const path of ['/api', '/api/unknown', ...Object.values(API).map(({ path }) => path).filter((path) => path?.startsWith('/api/'))]) {
+  const apiHeaders = config.headers.find(({ source }) => source.startsWith('/api'));
+  const headerPattern = new RegExp(`^${apiHeaders.source}$`);
+  for (const path of ['/api', '/api/', '/api/unknown', ...Object.values(API).map(({ path }) => path).filter((path) => path?.startsWith('/api/'))]) {
     assert.equal(path.replace(pattern, rule.dest), `https://klu-student-space-a21l.onrender.com${path}`);
+    assert.match(path, headerPattern);
   }
+  assert.deepEqual(apiHeaders.headers, [
+    { key: 'x-vercel-enable-rewrite-caching', value: '0' },
+  ]);
   assert.deepEqual(rule.transforms.find(({ target }) => target.key === 'x-kl-st-proxy-secret'), {
     type: 'request.headers', op: 'set', target: { key: 'x-kl-st-proxy-secret' },
     args: '$BACKEND_PROXY_SECRET', env: ['BACKEND_PROXY_SECRET'],
@@ -55,23 +62,25 @@ test('Vercel rewrites API paths without a host condition and sets proxy headers 
     type: 'request.headers', op: 'set', target: { key: 'x-kl-st-frontend-host' },
     args: '$KL_ST_FRONTEND_HOST', env: ['KL_ST_FRONTEND_HOST'],
   });
-  assert.match(rule.headers['Cache-Control'], /no-store/);
+  assert.deepEqual(rule.transforms.find(({ type }) => type === 'response.headers'), {
+    type: 'response.headers', op: 'set', target: { key: 'Cache-Control' }, args: 'no-store, private',
+  });
 });
 
-test('Vercel refreshes prerendered pages and preserves workspace headers and 404s', () => {
-  const [apiRule, workspaceRule, publicRule] = config.routes;
-  const workspace = new RegExp(workspaceRule.src);
-  const publicPage = new RegExp(publicRule.src);
+test('Vercel rewrites known pages and protects every workspace URL', () => {
+  const workspace = config.headers.find(({ source }) => source.startsWith('/app'));
+  const workspacePattern = new RegExp(`^${workspace.source}$`);
   for (const path of ['/app', '/app/', '/app/index.html']) {
-    assert.equal(path.replace(workspace, workspaceRule.dest), '/app/index.html');
+    assert.match(path, workspacePattern);
   }
-  assert.equal(workspaceRule.headers['Cache-Control'], 'no-store');
-  assert.match(workspaceRule.headers['Content-Security-Policy'], /form-action 'none'/);
-  for (const path of PUBLIC_PATHS.filter((path) => path !== '/')) {
-    assert.equal(path.replace(publicPage, publicRule.dest), `${path}/index.html`);
-  }
-  for (const rule of [apiRule, workspaceRule, publicRule]) {
-    assert.doesNotMatch('/unknown', new RegExp(rule.src));
-  }
-  assert.equal(config.routes.at(-1).status, 404);
+  assert.doesNotMatch('/app-extra', workspacePattern);
+  const headers = Object.fromEntries(workspace.headers.map(({ key, value }) => [key, value]));
+  assert.equal(headers['Cache-Control'], 'no-store');
+  assert.equal(headers['Referrer-Policy'], 'no-referrer');
+  assert.match(headers['Content-Security-Policy'], /form-action 'none'/);
+  assert.match(headers['Content-Security-Policy'], /frame-ancestors 'none'/);
+
+  assert.deepEqual(config.rewrites, ['/app', ...PUBLIC_PATHS.filter((path) => path !== '/')].map((source) => ({
+    source, destination: `${source}/index.html`,
+  })));
 });
