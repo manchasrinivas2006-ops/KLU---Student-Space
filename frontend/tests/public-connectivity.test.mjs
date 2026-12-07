@@ -45,31 +45,21 @@ test('local ERP requests stay same-origin and retain the local guard header', as
   assert.equal(options.headers['X-KL-ERP-Local'], '1');
 });
 
-test('Vercel rewrites API paths without a host condition and sets proxy headers from deployment env', () => {
-  assert.equal(config.routes.length, 1);
-  const rule = config.routes[0];
-  assert.deepEqual(Object.keys(rule).sort(), ['dest', 'src', 'transforms']);
-  const pattern = new RegExp(rule.src);
+test('Vercel rewrites API paths to a server-side function without exposing proxy configuration', () => {
+  const apiRewrite = config.rewrites[0];
+  assert.deepEqual(apiRewrite, {
+    source: '/api/:path*',
+    destination: '/api?__kl_st_path=:path*',
+  });
+  assert.equal(config.routes, undefined);
   const apiHeaders = config.headers.find(({ source }) => source.startsWith('/api'));
   const headerPattern = new RegExp(`^${apiHeaders.source}$`);
   for (const path of ['/api', '/api/', '/api/unknown', ...Object.values(API).map(({ path }) => path).filter((path) => path?.startsWith('/api/'))]) {
-    assert.equal(path.replace(pattern, rule.dest), `https://klu-student-space-a21l.onrender.com${path}`);
     assert.match(path, headerPattern);
   }
   assert.deepEqual(apiHeaders.headers, [
     { key: 'x-vercel-enable-rewrite-caching', value: '0' },
   ]);
-  assert.deepEqual(rule.transforms.find(({ target }) => target.key === 'x-kl-st-proxy-secret'), {
-    type: 'request.headers', op: 'set', target: { key: 'x-kl-st-proxy-secret' },
-    args: '$BACKEND_PROXY_SECRET', env: ['BACKEND_PROXY_SECRET'],
-  });
-  assert.deepEqual(rule.transforms.find(({ target }) => target.key === 'x-kl-st-frontend-host'), {
-    type: 'request.headers', op: 'set', target: { key: 'x-kl-st-frontend-host' },
-    args: '$KL_ST_FRONTEND_HOST', env: ['KL_ST_FRONTEND_HOST'],
-  });
-  assert.deepEqual(rule.transforms.find(({ type }) => type === 'response.headers'), {
-    type: 'response.headers', op: 'set', target: { key: 'Cache-Control' }, args: 'no-store, private',
-  });
 });
 
 test('Vercel rewrites known pages and protects every workspace URL', () => {
@@ -85,7 +75,7 @@ test('Vercel rewrites known pages and protects every workspace URL', () => {
   assert.match(headers['Content-Security-Policy'], /form-action 'none'/);
   assert.match(headers['Content-Security-Policy'], /frame-ancestors 'none'/);
 
-  assert.deepEqual(config.rewrites, ['/app', ...PUBLIC_PATHS.filter((path) => path !== '/')].map((source) => ({
+  assert.deepEqual(config.rewrites.slice(1), ['/app', ...PUBLIC_PATHS.filter((path) => path !== '/')].map((source) => ({
     source, destination: `${source}/index.html`,
   })));
 });
@@ -113,10 +103,26 @@ test('Vercel compiles complete response headers and supported route properties i
   const require = createRequire(import.meta.url);
   const compiler = resolve(dirname(require.resolve('@vercel/config/v1')), '..', 'cli.js');
 
-  for (const environment of ['production', 'preview']) {
+  const configCases = [
+    { environment: 'production', variables: {} },
+    {
+      environment: 'preview',
+      variables: {
+        BACKEND_PROXY_SECRET: 'test-only-not-a-real-secret',
+        KL_ST_FRONTEND_HOST: 'students.example.invalid',
+      },
+    },
+  ];
+  for (const { environment, variables } of configCases) {
     const result = spawnSync(process.execPath, [compiler, 'compile'], {
       cwd: new URL('..', import.meta.url),
-      env: { NODE_ENV: 'production', VERCEL: '1', VERCEL_ENV: environment, VERCEL_TARGET_ENV: environment },
+      env: {
+        NODE_ENV: 'production',
+        VERCEL: '1',
+        VERCEL_ENV: environment,
+        VERCEL_TARGET_ENV: environment,
+        ...variables,
+      },
       encoding: 'utf8',
     });
     assert.equal(result.status, 0, `Vercel config compilation failed for ${environment}`);
@@ -138,9 +144,11 @@ test('Vercel compiles complete response headers and supported route properties i
     for (const rule of compiled.rewrites) {
       assert.deepEqual(Object.keys(rule).sort(), ['destination', 'source'], environment);
     }
-    assert.equal(compiled.routes.length, 1, environment);
-    for (const route of compiled.routes) {
-      assert.deepEqual(Object.keys(route).sort(), ['dest', 'src', 'transforms'], environment);
-    }
+    assert.deepEqual(compiled.rewrites[0], {
+      source: '/api/:path*',
+      destination: '/api?__kl_st_path=:path*',
+    }, environment);
+    assert.equal(compiled.routes, undefined, environment);
+    assert.doesNotMatch(JSON.stringify(compiled), /BACKEND_PROXY_SECRET|test-only-not-a-real-secret/, environment);
   }
 });

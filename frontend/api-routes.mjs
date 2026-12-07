@@ -1,0 +1,18 @@
+export const API_ROUTES = new Map([
+  ['/api/health', new Set(['GET'])],
+  ['/api/auth/erp', new Set(['GET'])],
+  ['/api/status', new Set(['GET'])],
+  ['/api/connect', new Set(['POST'])],
+  ['/api/login/refresh', new Set(['POST'])],
+  ['/api/captcha', new Set(['GET'])],
+  ['/api/login', new Set(['POST'])],
+  ['/api/filters', new Set(['GET', 'POST'])],
+  ['/api/internals', new Set(['POST'])],
+  ['/api/dashboard', new Set(['POST'])],
+  ['/api/dashboard/internals', new Set(['POST'])],
+  ['/api/dashboard/evaluation-plans', new Set(['POST'])],
+  ['/api/profile', new Set(['GET'])],
+  ['/api/attendance', new Set(['POST'])],
+  ['/api/timetable', new Set(['POST'])],
+  ['/api/logout', new Set(['POST'])],
+]);

@@ -1,4 +1,4 @@
-import { deploymentEnv, type VercelConfig } from '@vercel/config/v1';
+import type { VercelConfig } from '@vercel/config/v1';
 import { PUBLIC_PATHS } from './src/public-routes.mjs';
 
 export const config: VercelConfig = {
@@ -23,36 +23,11 @@ export const config: VercelConfig = {
       ],
     },
   ],
-  rewrites: ['/app', ...PUBLIC_PATHS.filter((path) => path !== '/')].map((source) => ({
-    source,
-    destination: `${source}/index.html`,
-  })),
-  routes: [
-    {
-      src: '^(/api(?:/.*)?)$',
-      dest: 'https://klu-student-space-a21l.onrender.com$1',
-      transforms: [
-        {
-          type: 'request.headers',
-          op: 'set',
-          target: { key: 'x-kl-st-proxy-secret' },
-          args: deploymentEnv('BACKEND_PROXY_SECRET'),
-          env: ['BACKEND_PROXY_SECRET'],
-        },
-        {
-          type: 'request.headers',
-          op: 'set',
-          target: { key: 'x-kl-st-frontend-host' },
-          args: deploymentEnv('KL_ST_FRONTEND_HOST'),
-          env: ['KL_ST_FRONTEND_HOST'],
-        },
-        {
-          type: 'response.headers',
-          op: 'set',
-          target: { key: 'Cache-Control' },
-          args: 'no-store, private',
-        },
-      ],
-    },
+  rewrites: [
+    { source: '/api/:path*', destination: '/api?__kl_st_path=:path*' },
+    ...['/app', ...PUBLIC_PATHS.filter((path) => path !== '/')].map((source) => ({
+      source,
+      destination: `${source}/index.html`,
+    })),
   ],
 };
