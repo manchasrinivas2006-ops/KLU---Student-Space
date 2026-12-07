@@ -55,7 +55,7 @@ class HostedErpGuard:
     def __init__(self, origins: frozenset[str], *, render: bool, proxy_secret: str):
         if not proxy_secret:
             raise ValueError('The authenticated frontend proxy secret is required.')
-        self.origins = origins
+        self.origins_by_host = {origin.removeprefix('https://'): origin for origin in origins}
         self.render = render
         self.proxy_secret = proxy_secret.encode('utf-8')
         self.attempts: OrderedDict[tuple[str, str], deque[float]] = OrderedDict()
@@ -67,11 +67,11 @@ class HostedErpGuard:
         )
         ip = client_ip(request, render=self.render, trusted_proxy=trusted_proxy)
         frontend_hosts = request.headers.getlist('x-kl-st-frontend-host') if ip is not None else []
-        origin = f'https://{frontend_hosts[0]}' if len(frontend_hosts) == 1 else None
+        origin = self.origins_by_host.get(frontend_hosts[0]) if len(frontend_hosts) == 1 else None
         supplied_origin = request.headers.getlist('origin')
         missing_write_origin = not supplied_origin and request.method not in {'GET', 'HEAD'}
         if (ip is None or len(request.headers.getlist('host')) != 1
-                or origin not in self.origins or missing_write_origin
+                or origin is None or missing_write_origin
                 or (supplied_origin and supplied_origin != [origin])
                 or request.headers.getlist('sec-fetch-site') not in ([], ['same-origin'])):
             return JSONResponse({'detail': 'ERP requires an allowed HTTPS origin.'}, status_code=403,

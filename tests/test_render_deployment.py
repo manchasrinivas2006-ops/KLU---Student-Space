@@ -194,6 +194,9 @@ class RenderDeploymentTests(unittest.IsolatedAsyncioTestCase):
         async with self.client(**RENDER_ENV, **ERP_ENV) as client, self.app.router.lifespan_context(self.app):
             for key, spoofed in (
                 ('X-KL-ST-Frontend-Host', f'{FRONTEND_HOST}.invalid'),
+                ('X-KL-ST-Frontend-Host', FRONTEND_ORIGIN),
+                ('X-KL-ST-Frontend-Host', '$KL_ST_FRONTEND_HOST'),
+                ('X-KL-ST-Frontend-Host', '*.example'),
                 ('X-KL-ST-Proxy-Secret', 'wrong-secret'),
                 ('X-Vercel-Forwarded-For', '203.0.113.12, 198.51.100.20'),
                 ('X-Vercel-Forwarded-For', 'fe80::1%different-scope'),
@@ -210,6 +213,17 @@ class RenderDeploymentTests(unittest.IsolatedAsyncioTestCase):
             public_peer = httpx.ASGITransport(app=self.app, client=('93.184.216.34', 20000))
             async with httpx.AsyncClient(transport=public_peer, base_url=f'https://{RENDER_HOST}') as direct:
                 self.assertEqual((await direct.get('/api/status', headers=PROXY_HEADERS)).status_code, 403)
+
+    async def test_browser_origin_must_match_the_configured_deployment_host(self):
+        other_origin = 'https://preview.students.example'
+        env = {**RENDER_ENV, **ERP_ENV, 'KL_ST_ERP_ALLOWED_ORIGINS': f'{FRONTEND_ORIGIN},{other_origin}'}
+        async with self.client(**env) as client, self.app.router.lifespan_context(self.app):
+            headers = {**PROXY_HEADERS, 'Origin': other_origin}
+            response = await client.post('/api/logout', headers=headers)
+            self.assertEqual(response.status_code, 403)
+            self.assertNotIn('set-cookie', response.headers)
+            response = await client.post('/api/logout', headers={**headers, 'Origin': FRONTEND_ORIGIN})
+            self.assertEqual(response.status_code, 200)
 
     async def test_render_edge_uses_separate_per_ip_captcha_and_login_limits(self):
         async with self.client(**RENDER_ENV, **ERP_ENV) as client, self.app.router.lifespan_context(self.app):

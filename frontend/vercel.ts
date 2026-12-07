@@ -15,7 +15,6 @@ export const config: VercelConfig = {
     {
       src: apiPath,
       dest: apiDestination,
-      has: [{ type: 'host', value: '^(?<frontendHost>[a-z0-9.-]+)$' }],
       headers: { 'x-vercel-enable-rewrite-caching': '0', 'Cache-Control': 'no-store, private' },
       transforms: [
         {
@@ -25,7 +24,13 @@ export const config: VercelConfig = {
           args: deploymentEnv('BACKEND_PROXY_SECRET'),
           env: ['BACKEND_PROXY_SECRET'],
         },
-        { type: 'request.headers', op: 'set', target: { key: frontendHost }, args: '$frontendHost' },
+        {
+          type: 'request.headers',
+          op: 'set',
+          target: { key: frontendHost },
+          args: deploymentEnv('KL_ST_FRONTEND_HOST'),
+          env: ['KL_ST_FRONTEND_HOST'],
+        },
       ],
     },
     {

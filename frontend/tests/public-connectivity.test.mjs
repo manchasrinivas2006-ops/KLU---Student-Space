@@ -40,8 +40,9 @@ test('local ERP requests stay same-origin and retain the local guard header', as
   assert.equal(options.headers['X-KL-ERP-Local'], '1');
 });
 
-test('Vercel sends every API path to Render with a request-only secret reference', () => {
+test('Vercel rewrites API paths without a host condition and sets proxy headers from deployment env', () => {
   const rule = config.routes[0];
+  assert.equal(Object.hasOwn(rule, 'has'), false);
   const pattern = new RegExp(rule.src);
   for (const path of ['/api', '/api/unknown', ...Object.values(API).map(({ path }) => path).filter((path) => path?.startsWith('/api/'))]) {
     assert.equal(path.replace(pattern, rule.dest), `https://klu-student-space-a21l.onrender.com${path}`);
@@ -49,6 +50,10 @@ test('Vercel sends every API path to Render with a request-only secret reference
   assert.deepEqual(rule.transforms.find(({ target }) => target.key === 'x-kl-st-proxy-secret'), {
     type: 'request.headers', op: 'set', target: { key: 'x-kl-st-proxy-secret' },
     args: '$BACKEND_PROXY_SECRET', env: ['BACKEND_PROXY_SECRET'],
+  });
+  assert.deepEqual(rule.transforms.find(({ target }) => target.key === 'x-kl-st-frontend-host'), {
+    type: 'request.headers', op: 'set', target: { key: 'x-kl-st-frontend-host' },
+    args: '$KL_ST_FRONTEND_HOST', env: ['KL_ST_FRONTEND_HOST'],
   });
   assert.match(rule.headers['Cache-Control'], /no-store/);
 });
