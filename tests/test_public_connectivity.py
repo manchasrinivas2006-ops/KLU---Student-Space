@@ -9,7 +9,7 @@ from backend.__main__ import create_app_from_environment
 
 
 RENDER_HOST = 'klu-student-space.onrender.com'
-FRONTEND_ORIGIN = 'https://klu-student-space.manchasrinivas2006.workers.dev'
+FRONTEND_ORIGIN = 'https://students.example'
 RENDER_ENV = {
     'RENDER': 'true',
     'RENDER_EXTERNAL_HOSTNAME': RENDER_HOST,
@@ -57,7 +57,7 @@ class PublicConnectivityTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'KL_ST_PUBLIC_ORIGIN'):
                 self.create_app(**{**RENDER_ENV, 'KL_ST_PUBLIC_ORIGIN': value})
 
-    async def test_cors_permits_only_cloudflare_and_get_on_health(self):
+    async def test_cors_permits_only_the_configured_frontend_and_get_on_health(self):
         app = self.create_app(**RENDER_ENV)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=f'https://{RENDER_HOST}') as client:
             headers = {'Origin': FRONTEND_ORIGIN}
@@ -80,7 +80,7 @@ class PublicConnectivityTests(unittest.IsolatedAsyncioTestCase):
             guarded = await client.options('/health', headers={**preflight, 'Access-Control-Request-Headers': 'X-KL-ERP-Local'})
             self.assertEqual(guarded.status_code, 400)
 
-    async def test_public_app_has_no_erp_routes_even_with_local_headers_or_provider_settings(self):
+    async def test_public_app_exposes_only_unconfigured_capability_status(self):
         with patch('backend.__main__.import_module') as load_provider:
             app = self.create_app(**RENDER_ENV, KL_ERP_APPROVED_ADAPTER_FACTORY='erp:adapter',
                                   KL_ERP_APPROVED_LOGIN_ORIGIN='https://erp.example',
@@ -90,17 +90,20 @@ class PublicConnectivityTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=f'https://{RENDER_HOST}') as client:
             local_headers = {'Origin': 'http://localhost:5173', 'X-KL-ERP-Local': '1', 'Cookie': 'kl_erp_session=example'}
             for name, endpoint in endpoints.items():
-                if name in {'version', 'health', 'publicHealth', 'officialErp'}:
+                if name in {'version', 'health', 'publicHealth', 'officialErp', 'status'}:
                     continue
                 with self.subTest(route=name):
                     response = await client.request(endpoint['method'], endpoint['path'], headers=local_headers)
                     self.assertEqual(response.status_code, 404)
                     self.assertEqual(response.json(), {'detail': 'Not Found'})
                     self.assertNotIn('set-cookie', response.headers)
+            status = await client.get('/api/status', headers=local_headers)
+            self.assertEqual((status.status_code, status.json()['mode']), (200, 'unconfigured'))
+            self.assertNotIn('set-cookie', status.headers)
             preflight = await client.options('/api/status', headers={
                 'Origin': FRONTEND_ORIGIN, 'Access-Control-Request-Method': 'GET',
             })
-            self.assertEqual(preflight.status_code, 404)
+            self.assertEqual(preflight.status_code, 405)
             self.assertNotIn('access-control-allow-origin', preflight.headers)
             self.assertEqual((await client.post('/health')).json(), {'detail': 'Method Not Allowed'})
 

@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import API from '../src/api-contract.json' with { type: 'json' };
 import { api, getPublicHealth } from '../src/api.mjs';
-import worker from '../worker.mjs';
-
-const frontend = 'https://klu-student-space.manchasrinivas2006.workers.dev';
+import { PUBLIC_PATHS } from '../src/public-routes.mjs';
+import { config } from '../vercel.ts';
 
 test('public health uses the relative API URL and sends no ERP headers or cookies', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ status: 'ok' }));
@@ -41,20 +40,33 @@ test('local ERP requests stay same-origin and retain the local guard header', as
   assert.equal(options.headers['X-KL-ERP-Local'], '1');
 });
 
-test('Cloudflare API paths return JSON errors while page paths use static assets', async (t) => {
-  const assets = { fetch: async () => new Response('public page') };
-  const fetchAsset = t.mock.method(assets, 'fetch');
-  for (const [path, method] of [['/api', 'GET'], ['/api/status', 'GET'], ['/api/login', 'POST']]) {
-    const response = await worker.fetch(new Request(`${frontend}${path}`, {
-      method, headers: { Accept: 'text/html' },
-    }), { ASSETS: assets });
-    assert.equal(response.status, 404);
-    assert.equal(response.headers.get('content-type'), 'application/json');
-    assert.equal(response.headers.get('cache-control'), 'no-store');
-    assert.deepEqual(await response.json(), { detail: 'API route not found.' });
+test('Vercel sends every API path to Render with a request-only secret reference', () => {
+  const rule = config.routes[0];
+  const pattern = new RegExp(rule.src);
+  for (const path of ['/api', '/api/unknown', ...Object.values(API).map(({ path }) => path).filter((path) => path?.startsWith('/api/'))]) {
+    assert.equal(path.replace(pattern, rule.dest), `https://klu-student-space-a21l.onrender.com${path}`);
   }
-  assert.equal(fetchAsset.mock.callCount(), 0);
-  const response = await worker.fetch(new Request(`${frontend}/guides`), { ASSETS: assets });
-  assert.equal(await response.text(), 'public page');
-  assert.equal(fetchAsset.mock.callCount(), 1);
+  assert.deepEqual(rule.transforms.find(({ target }) => target.key === 'x-kl-st-proxy-secret'), {
+    type: 'request.headers', op: 'set', target: { key: 'x-kl-st-proxy-secret' },
+    args: '$BACKEND_PROXY_SECRET', env: ['BACKEND_PROXY_SECRET'],
+  });
+  assert.match(rule.headers['Cache-Control'], /no-store/);
+});
+
+test('Vercel refreshes prerendered pages and preserves workspace headers and 404s', () => {
+  const [apiRule, workspaceRule, publicRule] = config.routes;
+  const workspace = new RegExp(workspaceRule.src);
+  const publicPage = new RegExp(publicRule.src);
+  for (const path of ['/app', '/app/', '/app/index.html']) {
+    assert.equal(path.replace(workspace, workspaceRule.dest), '/app/index.html');
+  }
+  assert.equal(workspaceRule.headers['Cache-Control'], 'no-store');
+  assert.match(workspaceRule.headers['Content-Security-Policy'], /form-action 'none'/);
+  for (const path of PUBLIC_PATHS.filter((path) => path !== '/')) {
+    assert.equal(path.replace(publicPage, publicRule.dest), `${path}/index.html`);
+  }
+  for (const rule of [apiRule, workspaceRule, publicRule]) {
+    assert.doesNotMatch('/unknown', new RegExp(rule.src));
+  }
+  assert.equal(config.routes.at(-1).status, 404);
 });

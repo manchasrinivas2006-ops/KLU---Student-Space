@@ -12,16 +12,26 @@ import httpx
 from backend.deployment import create_render_app, run
 
 
-RENDER_HOST = 'klu-student-space.onrender.com'
+RENDER_HOST = 'klu-student-space-a21l.onrender.com'
+FRONTEND_HOST = 'students.example'
+FRONTEND_ORIGIN = f'https://{FRONTEND_HOST}'
 RENDER_ENV = {'RENDER': 'true', 'RENDER_EXTERNAL_HOSTNAME': RENDER_HOST}
 ERP_ENV = {
     'KL_ST_ENABLE_ERP_PROVIDER': '1',
-    'KL_ST_ERP_ALLOWED_ORIGINS': f'https://{RENDER_HOST}',
+    'KL_ST_ERP_ALLOWED_ORIGINS': FRONTEND_ORIGIN,
     'KL_ERP_APPROVED_ADAPTER_FACTORY': 'backend.klu_provider:create_provider',
     'KL_ERP_APPROVED_LOGIN_ORIGIN': 'https://newerp.kluniversity.in',
     'KL_ERP_APPROVED_SUBMIT_URL': 'https://newerp.kluniversity.in/index.php?r=site%2Flogin',
+    'KL_ST_WORKER_PROXY_SECRET': 'fixture-vercel-proxy-secret',
 }
 ERP_HEADER = {'X-KL-ERP-Local': '1'}
+PROXY_HEADERS = {
+    **ERP_HEADER,
+    'X-KL-ST-Proxy-Secret': ERP_ENV['KL_ST_WORKER_PROXY_SECRET'],
+    'X-KL-ST-Frontend-Host': FRONTEND_HOST,
+    'X-Vercel-Forwarded-For': '203.0.113.12',
+    'X-Forwarded-Proto': 'https',
+}
 CONTRACT = Path(__file__).resolve().parents[1] / 'frontend' / 'src' / 'api-contract.json'
 
 
@@ -85,8 +95,14 @@ class RenderDeploymentTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn('access-control-allow-origin', response.headers)
                 self.assertNotIn('set-cookie', response.headers)
 
+            status = await client.get('/api/status')
+            self.assertEqual(status.status_code, 200)
+            self.assertEqual(status.json()['mode'], 'unconfigured')
+            self.assertEqual(status.headers['cache-control'], 'no-store')
+
             contract.pop('version')
             contract.pop('officialErp')
+            contract.pop('status')
             for endpoint in contract.values():
                 with self.subTest(path=endpoint['path']):
                     response = await client.request(endpoint['method'], endpoint['path'], headers={
@@ -136,43 +152,68 @@ class RenderDeploymentTests(unittest.IsolatedAsyncioTestCase):
     async def test_provider_requires_exact_opt_in_even_with_approved_settings(self):
         for overrides in ({'KL_ST_ENABLE_ERP_PROVIDER': '0'}, {'KL_ST_ENABLE_ERP_PROVIDER': 'true'},
                           {'KL_ST_ERP_ALLOWED_ORIGINS': '*'}, {'KL_ST_ERP_ALLOWED_ORIGINS': 'https://*.onrender.com'},
-                          {'KL_ST_ERP_ALLOWED_ORIGINS': 'http://localhost:5173'}):
+                          {'KL_ST_ERP_ALLOWED_ORIGINS': 'http://localhost:5173'},
+                          {'KL_ST_WORKER_PROXY_SECRET': ''}):
             with self.subTest(overrides=overrides):
                 async with self.client(**{**RENDER_ENV, **ERP_ENV, **overrides}) as client:
-                    for path in ('/api/status', '/api/captcha'):
-                        self.assertEqual((await client.get(path, headers=ERP_HEADER)).status_code, 404)
+                    status = await client.get('/api/status')
+                    self.assertEqual((status.status_code, status.json()['mode']), (200, 'unconfigured'))
+                    self.assertEqual((await client.get('/api/captcha', headers=ERP_HEADER)).status_code, 404)
                     self.assertEqual((await client.get('/api/auth/erp')).status_code, 303)
                 self.assertEqual(self.provider_log, 'provider configured: no\n')
 
     async def test_enabled_provider_uses_existing_routes_with_https_and_origin_guards(self):
         async with self.client(**RENDER_ENV, **ERP_ENV) as client, self.app.router.lifespan_context(self.app):
             self.assertEqual(self.provider_log, 'provider configured: yes\n')
-            status = await client.get('/api/status', headers=ERP_HEADER)
+            status = await client.get('/api/status', headers=PROXY_HEADERS)
             self.assertEqual((status.status_code, status.json()['mode'], status.json()['state']), (200, 'relay', 'idle'))
             self.assertNotIn('set-cookie', status.headers)
-            captcha = await client.get('/api/captcha', headers=ERP_HEADER)
+            captcha = await client.get('/api/captcha', headers=PROXY_HEADERS)
             self.assertEqual(captcha.status_code, 401)
             self.assertEqual(captcha.headers['cache-control'], 'no-store')
-            self.assertEqual((await client.get('/api/status')).status_code, 403)
+            self.assertEqual((await client.get('/api/status', headers=ERP_HEADER)).status_code, 403)
             self.assertEqual((await client.post('/api/connect', headers=ERP_HEADER)).status_code, 403)
             for origin in ('https://other.example', f'http://{RENDER_HOST}', 'null'):
-                self.assertEqual((await client.get('/api/status', headers={**ERP_HEADER, 'Origin': origin})).status_code, 403)
-            self.assertEqual((await client.get('/api/status', headers={**ERP_HEADER, 'Sec-Fetch-Site': 'same-site'})).status_code, 403)
-            self.assertEqual((await client.get(f'http://{RENDER_HOST}/api/status', headers=ERP_HEADER)).status_code, 403)
-            self.assertEqual((await client.get(f'http://{RENDER_HOST}/api/status', headers={
-                **ERP_HEADER, 'X-Forwarded-Proto': 'https',
+                self.assertEqual((await client.get('/api/status', headers={**PROXY_HEADERS, 'Origin': origin})).status_code, 403)
+            self.assertEqual((await client.get('/api/status', headers={**PROXY_HEADERS, 'Origin': FRONTEND_ORIGIN})).status_code, 200)
+            self.assertEqual((await client.get(f'{FRONTEND_ORIGIN}/api/status', headers=PROXY_HEADERS)).status_code, 400)
+            self.assertEqual((await client.post('/api/logout', headers=PROXY_HEADERS)).status_code, 403)
+            self.assertEqual((await client.get('/api/status', headers={**PROXY_HEADERS, 'Sec-Fetch-Site': 'same-site'})).status_code, 403)
+            self.assertEqual((await client.get(f'http://{RENDER_HOST}/api/status', headers=PROXY_HEADERS)).status_code, 200)
+            self.assertEqual((await client.get('/api/status', headers={
+                **PROXY_HEADERS, 'X-KL-ST-Proxy-Secret': 'untrusted',
             })).status_code, 403)
-            logout = await client.post('/api/logout', headers={**ERP_HEADER, 'Origin': f'https://{RENDER_HOST}'})
+            logout = await client.post('/api/logout', headers={**PROXY_HEADERS, 'Origin': FRONTEND_ORIGIN})
             self.assertEqual(logout.status_code, 200)
             cookie = logout.headers['set-cookie']
             for attribute in ('__Host-kl_erp_session=', 'HttpOnly', 'SameSite=strict', 'Secure', 'Path=/'):
                 self.assertIn(attribute, cookie)
             self.assertNotIn('Domain=', cookie)
 
+    async def test_rejects_missing_duplicate_or_spoofed_proxy_metadata(self):
+        async with self.client(**RENDER_ENV, **ERP_ENV) as client, self.app.router.lifespan_context(self.app):
+            for key, spoofed in (
+                ('X-KL-ST-Frontend-Host', f'{FRONTEND_HOST}.invalid'),
+                ('X-KL-ST-Proxy-Secret', 'wrong-secret'),
+                ('X-Vercel-Forwarded-For', '203.0.113.12, 198.51.100.20'),
+                ('X-Vercel-Forwarded-For', 'fe80::1%different-scope'),
+                ('X-Forwarded-Proto', 'http'),
+            ):
+                missing = dict(PROXY_HEADERS)
+                missing.pop(key)
+                for headers in (missing, {**PROXY_HEADERS, key: spoofed}, [*PROXY_HEADERS.items(), (key, spoofed)]):
+                    with self.subTest(header=key):
+                        response = await client.get('/api/status', headers=headers)
+                        self.assertEqual(response.status_code, 403)
+
+            # The ASGI peer must be Render's private ingress, even with matching headers.
+            public_peer = httpx.ASGITransport(app=self.app, client=('93.184.216.34', 20000))
+            async with httpx.AsyncClient(transport=public_peer, base_url=f'https://{RENDER_HOST}') as direct:
+                self.assertEqual((await direct.get('/api/status', headers=PROXY_HEADERS)).status_code, 403)
+
     async def test_render_edge_uses_separate_per_ip_captcha_and_login_limits(self):
         async with self.client(**RENDER_ENV, **ERP_ENV) as client, self.app.router.lifespan_context(self.app):
-            headers = {**ERP_HEADER, 'Origin': f'https://{RENDER_HOST}',
-                       'X-Forwarded-Proto': 'https', 'CF-Connecting-IP': '203.0.113.12'}
+            headers = {**PROXY_HEADERS, 'Origin': FRONTEND_ORIGIN}
             with patch('backend.hosted_erp.monotonic', return_value=100):
                 for attempt in range(20):
                     reply = await client.get(f'http://{RENDER_HOST}/api/captcha', headers={
@@ -181,7 +222,7 @@ class RenderDeploymentTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(reply.status_code, 401)
                 blocked = await client.get(f'http://{RENDER_HOST}/api/captcha', headers=headers)
                 self.assertEqual((blocked.status_code, blocked.headers['retry-after']), (429, '60'))
-                other_ip = {**headers, 'CF-Connecting-IP': '203.0.113.13'}
+                other_ip = {**headers, 'X-Vercel-Forwarded-For': '203.0.113.13'}
                 self.assertEqual((await client.get(f'http://{RENDER_HOST}/api/captcha', headers=other_ip)).status_code, 401)
                 for _ in range(5):
                     self.assertEqual((await client.post(f'http://{RENDER_HOST}/api/login', headers=headers, json={})).status_code, 401)

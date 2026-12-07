@@ -25,6 +25,7 @@ const root = import.meta.hot?.data.root ?? createRoot(rootElement);
 
 async function start() {
   let hostedErp = false;
+  let integrationMessage = '';
   let wakeupTimer;
   if (privateRoute && import.meta.env.MODE === 'render' && window.location.protocol === 'https:') {
     root.render(<p role="status" data-startup>Connecting to KLU ST…</p>);
@@ -36,14 +37,29 @@ async function start() {
     try {
       const status = await api(API.status, { timeout: 90000 });
       hostedErp = status?.mode === 'relay' && status.api_version === API.version;
-    } catch { /* Keep official ERP sign-in and record import available. */ }
+      if (!hostedErp) {
+        integrationMessage = status?.mode === 'unconfigured'
+          ? `${status.message || 'The approved hosted ERP integration is not configured.'} Use the official ERP or import records.`
+          : 'The hosted ERP sign-in mode is unavailable. Use the official ERP or import records.';
+      }
+    } catch (problem) {
+      integrationMessage = problem.status === 503
+        ? 'The hosted ERP integration or secure backend proxy is not configured. Use the official ERP or import records.'
+        : problem.status === 403
+          ? 'Render rejected the secure backend proxy request. Check the Worker and Render proxy-secret configuration.'
+        : problem.status === 404
+          ? 'The Render ERP API routes are unavailable. Use the official ERP or import records.'
+          : !problem.status
+            ? 'Could not reach the Render backend. The official ERP and record import are still available.'
+            : `The Render ERP service could not be checked (HTTP ${problem.status}). The official ERP and record import are still available.`;
+    }
   }
   clearTimeout(wakeupTimer);
   const RouteComponent = privateRoute
     ? (localErp || hostedErp ? (await import('./PrivateApp.jsx')).PrivateApp : (await import('./PublicWorkspace.jsx')).PublicWorkspace)
     : (await import('./PublicSite.jsx')).PublicSite;
   const element = privateRoute
-    ? <RouteComponent />
+    ? <RouteComponent integrationMessage={integrationMessage} />
     : <RouteComponent path={path} />;
   root.render(element);
 }

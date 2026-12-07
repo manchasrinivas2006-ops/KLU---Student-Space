@@ -5,6 +5,8 @@ from pydantic import HttpUrl, ValidationError
 from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .models import LoginStatus
+
 
 LOCAL_HOSTS = ('127.0.0.1', 'localhost')
 HOST_LABEL = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', re.IGNORECASE | re.ASCII)
@@ -44,6 +46,16 @@ def create_public_app(*, trusted_hosts: tuple[str, ...], frontend_origin: str | 
         raise ValueError('KL_ST_TRUSTED_HOSTS must contain comma-separated exact hostnames.')
 
     api = create_http_app(redirect_slashes=False)
+
+    @api.get('/api/status', response_model=LoginStatus)
+    async def erp_status(response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return LoginStatus(
+            state='idle',
+            message='The university-authorized hosted ERP integration is not configured.',
+            mode='unconfigured',
+        )
+
     if frontend_origin is not None:
         try:
             parsed = HttpUrl(frontend_origin)

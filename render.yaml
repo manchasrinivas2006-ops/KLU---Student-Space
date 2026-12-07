@@ -24,3 +24,7 @@ services:
         value: "120"
       - key: PLAYWRIGHT_BROWSERS_PATH
         value: "0"
+      - key: KL_ST_ERP_ALLOWED_ORIGINS
+        sync: false
+      - key: KL_ST_WORKER_PROXY_SECRET
+        sync: false

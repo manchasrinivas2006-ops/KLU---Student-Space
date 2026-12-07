@@ -50,11 +50,13 @@ def enabled_erp_app(trusted_hosts: tuple[str, ...], *, render: bool):
 
         origin = os.environ.get(PROVIDER_ORIGIN, '').strip()
         submit = os.environ.get(PROVIDER_SUBMIT_URL, '').strip()
+        proxy_secret = os.environ.get('KL_ST_WORKER_PROXY_SECRET', '')
         if (os.environ.get(PROVIDER_FACTORY, '').strip() != 'backend.klu_provider:create_provider'
-                or origin not in {OFFICIAL_ERP, OFFICIAL_ERP.removesuffix('/')} or not submit):
+                or origin not in {OFFICIAL_ERP, OFFICIAL_ERP.removesuffix('/')} or not submit
+                or not proxy_secret):
             return None
         origins = erp_origins(os.environ.get('KL_ST_ERP_ALLOWED_ORIGINS', ''))
-        guard = HostedErpGuard(origins, render=render)
+        guard = HostedErpGuard(origins, render=render, proxy_secret=proxy_secret)
         return create_app(create_provider, approved_login_origin=origin, approved_submit_url=submit,
                           relayed_login=True, hosted_guard=guard, trusted_hosts=(*LOCAL_HOSTS, *trusted_hosts))
     except (ImportError, ValueError):

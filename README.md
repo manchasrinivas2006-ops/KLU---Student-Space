@@ -126,7 +126,7 @@ npm.cmd --prefix frontend run build:render
 
 ## Public website and deployment
 
-The public routes are `/`, `/kl-timetable`, `/kl-internals-calculator`, `/kl-attendance-calculator`, `/kl-ltps-calculator`, `/kl-period-timings`, `/about`, `/contact`, `/privacy-policy`, `/terms-and-conditions`, `/disclaimer`, `/faq`, `/guides`, and `/tools`. The production build prerenders public pages with canonical and social metadata, JSON-LD, and breadcrumbs. It also generates `sitemap.xml`, `robots.txt`, and a custom `404.html`. The build writes `ads.txt` when AdSense is enabled with a valid publisher and slot. The `/app` sign-in page carries `noindex, nofollow`. On Render it offers official ERP sign-in and opens imported or manually entered data in the original dashboard. `start.bat` serves the local sign-in through the Vite proxy.
+The public routes are `/`, `/kl-timetable`, `/kl-internals-calculator`, `/kl-attendance-calculator`, `/kl-ltps-calculator`, `/kl-period-timings`, `/about`, `/contact`, `/privacy-policy`, `/terms-and-conditions`, `/disclaimer`, `/faq`, `/guides`, and `/tools`. The production build prerenders public pages with canonical and social metadata, JSON-LD, and breadcrumbs. It also generates `sitemap.xml`, `robots.txt`, and a custom `404.html`. The build writes `ads.txt` when AdSense is enabled with a valid publisher and slot. Vercel serves the prerendered frontend, including the `noindex, nofollow` sign-in page at `/app`, and rewrites same-origin `/api` requests to Render. When the authorized relay is unavailable, the workspace offers the official ERP sign-in and browser-only record import. `start.bat` serves the local sign-in through the Vite proxy.
 
 ### Deploy the single Render Web Service
 
@@ -151,7 +151,7 @@ Use this start command and deploy.
 python -m backend.deployment
 ```
 
-Render provides `PORT`, `RENDER`, `RENDER_EXTERNAL_HOSTNAME`, and `RENDER_EXTERNAL_URL`. The start command listens on `0.0.0.0:$PORT` on Render and accepts the assigned hostname. The build uses the assigned HTTPS URL for canonical links and the sitemap. With a custom domain, set `KL_ST_TRUSTED_HOSTS` to its exact hostname and `VITE_PUBLIC_SITE_URL` to its HTTPS origin, then rebuild. The old split-deployment variables `KL_ST_PUBLIC_ORIGIN` and `VITE_API_BASE_URL` can be removed from the Render service. [Render environment variables](https://render.com/docs/environment-variables)
+Render provides `PORT`, `RENDER`, `RENDER_EXTERNAL_HOSTNAME`, and `RENDER_EXTERNAL_URL`. The start command listens on `0.0.0.0:$PORT` and trusts Render's assigned hostname. The Render build retains a frontend bundle for direct requests. Set `VITE_PUBLIC_SITE_URL` to the production Vercel origin on Render too if its fallback pages should use the same canonical URLs. Use `KL_ST_TRUSTED_HOSTS` only for additional hostnames that send traffic directly to Render. The rewritten request uses the Render hostname for `Host`. [Render environment variables](https://render.com/docs/environment-variables)
 
 FastAPI serves pages, assets and the public API on one origin. `/health` and `/api/health` return `{"status":"ok"}`. `/api/auth/erp` redirects to `https://newerp.kluniversity.in/`. The redirect has a rolling per-process request limit, configurable with `KL_ST_AUTH_STARTS_PER_MINUTE`, and returns `429` with `Retry-After` when it reaches the limit. The service uses one worker and leaves readiness checks outside the limit. Refreshing `/app`, `/tools`, or `/guides` serves the matching page. Unknown page URLs receive the site's 404 page, and unknown API paths receive a JSON 404.
 
@@ -161,37 +161,47 @@ Render terminates HTTPS and redirects HTTP requests at its edge. `/app` uses `Ca
 
 #### Explicitly enable the hosted ERP relay
 
-Set these values in the Render service environment after obtaining university authorization. `PLAYWRIGHT_BROWSERS_PATH=0` is supplied by the Blueprint and is required for the same browser installation path in a manual setup. `KL_ST_ENABLE_ERP_PROVIDER` defaults to off and is deliberately omitted from the Blueprint so a sync cannot turn it on or override an operator's choice.
+Set these values in the Render service environment after obtaining university authorization. Enter the same high-entropy value in both Render's `KL_ST_WORKER_PROXY_SECRET` and Vercel's `BACKEND_PROXY_SECRET`. `PLAYWRIGHT_BROWSERS_PATH=0` is supplied by the Blueprint and is required for the same browser installation path in a manual setup. `KL_ST_ENABLE_ERP_PROVIDER` defaults to off and is deliberately omitted from the Blueprint so a sync respects the operator's choice.
 
 ```dotenv
 KL_ST_ENABLE_ERP_PROVIDER=1
-KL_ST_ERP_ALLOWED_ORIGINS=https://klu-student-space.onrender.com
+KL_ST_ERP_ALLOWED_ORIGINS=https://<your-assigned-vercel-domain>
+KL_ST_WORKER_PROXY_SECRET=<same secret configured in Vercel>
 KL_ERP_APPROVED_ADAPTER_FACTORY=backend.klu_provider:create_provider
 KL_ERP_APPROVED_LOGIN_ORIGIN=https://newerp.kluniversity.in
 KL_ERP_APPROVED_SUBMIT_URL=https://newerp.kluniversity.in/index.php?r=site%2Flogin
 PLAYWRIGHT_BROWSERS_PATH=0
 ```
 
-Save and rebuild before the next start. Use a comma-separated list for additional exact HTTPS origins, with no wildcard, path or trailing slash. Set `KL_ST_TRUSTED_HOSTS` for additional custom hostnames as described above. If the opt-in or provider configuration is absent or invalid, the app reports `provider configured: no` and serves the official ERP link and import screen. Changing the flag to `0` and redeploying ends active hosted sessions.
+Save and rebuild before the next start. For a Vercel custom domain, use its exact HTTPS origin or add it to the comma-separated allowlist. Each entry must be an exact HTTPS origin with no wildcard, path, or trailing slash. List only the domains that should serve ERP sign-in. If the opt-in or provider configuration is absent or invalid, the app reports `provider configured: no` and serves the official ERP link and import screen. Changing the flag to `0` and redeploying ends active hosted sessions.
 
-The opt-in uses one worker and allows one active hosted ERP session at a time to bound Chromium memory on the free Render plan. Chromium itself is shared across sign-ins; each student receives a fresh isolated context, closed on logout or expiry. ERP requests require `X-KL-ERP-Local: 1` and an allowlisted HTTPS host. Write requests also require a matching `Origin`. The browser uses same-origin requests. Rate limits allow 20 CAPTCHA-related requests per IP per minute across connect, image and refresh, and five login requests per IP per minute. A limit returns `429` with `Retry-After`. Behind Render, the app uses `X-Forwarded-Proto` and the edge-overwritten `CF-Connecting-IP` from the internal Render hop. Keep the service behind Render's public ingress, and restrict direct access from private-network services to trusted workloads. The rate counters and sessions reset on restart. [Render client IP handling](https://render.com/articles/host-pocketbase-on-render#making-pocketbase-see-the-real-client-ip)
+The opt-in uses one worker and allows one active hosted ERP session at a time to bound Chromium memory on the free Render plan. Chromium is shared across sign-ins. Each student receives a fresh isolated context, which closes on logout or expiry. Render checks the shared secret and private HTTPS ingress before using Vercel's `X-Vercel-Forwarded-For` client address and the hostname captured by the rewrite. Guarded API requests require `X-KL-ERP-Local: 1`. Writes must also include the exact matching browser `Origin`. Rate limits allow 20 CAPTCHA-related requests per IP per minute across connect, image and refresh, and five login requests per IP per minute. A limit returns `429` with `Retry-After`. Rate counters and sessions reset on restart.
 
-The hosted relay receives the student password, CAPTCHA answer and any MFA code for submission to the university. It does not persist or log them. The browser's session cookie is host-only, `Secure`, `HttpOnly` and `SameSite=Strict`. The server keeps only its digest in the session table. The university's session cookies exist only in the temporary HTTP client and isolated Playwright context. A hosted relay centralizes credential handling and upstream requests, so a service compromise or upstream block can affect multiple users. On the enabled build, the Chromium launch check verifies that the native runtime has the required shared libraries. If it fails on Render, keep the opt-in off until the browser runtime is available. [Playwright browser dependencies](https://playwright.dev/python/docs/browsers#install-system-dependencies)
+### Deploy the Vercel frontend
+
+1. Import this repository in Vercel and set **Root Directory** to `frontend`. The checked-in `vercel.ts` selects Vite, runs `npm run build`, and publishes `dist`. Requests to `/api` and `/api/*` go to `https://klu-student-space-a21l.onrender.com` with the original API path. Known page URLs such as `/app`, `/tools`, and `/guides` serve their prerendered files on refresh. Unknown pages return the custom 404. The Cloudflare Worker and Wrangler files are legacy deployment files and are unused by Vercel. [Vercel project configuration](https://vercel.com/docs/project-configuration/vercel-ts)
+2. Set `VITE_PUBLIC_SITE_URL` to the production frontend's exact HTTPS origin in Vercel's **Environment Variables**. This public value supplies canonical URLs and the sitemap. For the authorized ERP relay, add `BACKEND_PROXY_SECRET` as a Vercel **Secret** in the same deployment environment. Use the value configured as `KL_ST_WORKER_PROXY_SECRET` in Render. Keep the secret out of Git, `VITE_*` variables, `.env.production`, and command arguments. [Vercel environment variables](https://vercel.com/docs/environment-variables) · [Vercel Secret type](https://vercel.com/changelog/environment-variables-now-use-config-and-secret-types)
+3. Deploy the updated backend on Render and deploy the frontend on Vercel. `vercel.ts` uses `deploymentEnv()` in a request-header `set` transform. Vercel resolves the secret for that deployment and sets `X-KL-ST-Proxy-Secret` on the upstream request. The transform also sets `X-KL-ST-Frontend-Host` from the matched Vercel hostname. The checked-in configuration is sufficient for these rules. Changing a project environment variable requires a new deployment. [Vercel request transforms](https://vercel.com/docs/project-configuration/vercel-ts) · [Vercel client IP headers](https://vercel.com/docs/headers/request-headers)
+4. Run the probes below against the deployed Vercel URL. Refresh `/app` and confirm it shows the sign-in form or the official ERP and import fallback, according to the Render configuration.
+
+The hosted relay receives the student password, CAPTCHA answer and any MFA code for submission to the university. It does not persist or log them. The browser receives `__Host-kl_erp_session` at the Vercel URL through the rewrite, with `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, and no `Domain` attribute. It sends the cookie on subsequent same-origin `/api` requests. Logout clears it with the same attributes. The server keeps only its digest in the session table. The university's session cookies exist only in the temporary HTTP client and isolated Playwright context. On the enabled build, the Chromium launch check verifies that the native runtime has the required shared libraries. If it fails on Render, keep the opt-in off until the browser runtime is available. [Playwright browser dependencies](https://playwright.dev/python/docs/browsers#install-system-dependencies)
 
 #### Check the ERP status codes
 
-Run these no-cookie probes against the service. They do not initiate an ERP login or request a new CAPTCHA from the university.
+Run these no-cookie probes against the Vercel frontend. They leave the university ERP untouched.
 
 ```sh
-base=https://klu-student-space.onrender.com
+base=https://your-assigned-vercel-domain.vercel.app
+curl -sS -o /dev/null -w '/api/health %{http_code}\n' "$base/api/health"
 curl -sS -o /dev/null -w '/api/status %{http_code}\n' -H 'X-KL-ERP-Local: 1' "$base/api/status"
 curl -sS -o /dev/null -w '/api/captcha %{http_code}\n' -H 'X-KL-ERP-Local: 1' "$base/api/captcha"
 ```
 
-| Mode | `/api/status` | `/api/captcha` |
-| --- | --- | --- |
-| Default, provider off | `404` | `404` |
-| Provider configured, allowed HTTPS origin, no session | `200` with `mode: relay` and `state: idle` | `401` because no challenge session exists |
+| Mode | `/api/health` | `/api/status` | `/api/captcha` |
+| --- | --- | --- | --- |
+| Default, provider off | `200` | `200` with `mode: unconfigured` | `404` |
+| Provider configured, allowed Vercel origin, no session | `200` | `200` with `mode: relay` and `state: idle` | `401` because no challenge session exists |
+| Provider configured, proxy secret or frontend origin rejected | `200` | `403` | `403` |
 
 After the existing **Connect** flow creates a valid challenge, the image request uses that browser's session and its `X-KL-ERP-Challenge` header. A successful image response is `200 image/png`. The guarded endpoints return `403` for a missing local header or a rejected HTTPS origin. Avoid verbose curl modes or copying browser requests with cookies or challenge details.
 

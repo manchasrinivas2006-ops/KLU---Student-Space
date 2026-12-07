@@ -1,5 +1,6 @@
+from hmac import compare_digest
 from collections import OrderedDict, deque
-from ipaddress import ip_address
+from ipaddress import IPv6Address, ip_address
 from math import ceil
 from time import monotonic
 
@@ -33,18 +34,17 @@ def erp_origins(setting: str) -> frozenset[str]:
     return origins
 
 
-def client_ip(request: Request, *, render: bool) -> str | None:
+def client_ip(request: Request, *, render: bool, trusted_proxy: bool) -> str | None:
     if request.client is None:
         return None
     try:
         peer = ip_address(request.client.host)
-        if request.scope['scheme'] == 'https':
-            address = peer
-        elif (render and peer.is_private and request.headers.getlist('x-forwarded-proto') == ['https']
-              and len(request.headers.getlist('cf-connecting-ip')) == 1):
-            # Render's public ingress overwrites this header. Ignore caller-supplied X-Forwarded-For chains.
-            address = ip_address(request.headers['cf-connecting-ip'])
-        else:
+        if (not render or not trusted_proxy or not peer.is_private
+                or request.headers.getlist('x-forwarded-proto') != ['https']
+                or len(request.headers.getlist('x-vercel-forwarded-for')) != 1):
+            return None
+        address = ip_address(request.headers['x-vercel-forwarded-for'])
+        if isinstance(address, IPv6Address) and address.scope_id is not None:
             return None
         return str(getattr(address, 'ipv4_mapped', None) or address)
     except ValueError:
@@ -52,18 +52,26 @@ def client_ip(request: Request, *, render: bool) -> str | None:
 
 
 class HostedErpGuard:
-    def __init__(self, origins: frozenset[str], *, render: bool):
+    def __init__(self, origins: frozenset[str], *, render: bool, proxy_secret: str):
+        if not proxy_secret:
+            raise ValueError('The authenticated frontend proxy secret is required.')
         self.origins = origins
         self.render = render
+        self.proxy_secret = proxy_secret.encode('utf-8')
         self.attempts: OrderedDict[tuple[str, str], deque[float]] = OrderedDict()
 
     def __call__(self, request: Request) -> JSONResponse | None:
-        ip = client_ip(request, render=self.render)
-        hosts = request.headers.getlist('host')
-        origin = f'https://{hosts[0].lower()}' if len(hosts) == 1 else None
+        supplied_secret = request.headers.getlist('x-kl-st-proxy-secret')
+        trusted_proxy = len(supplied_secret) == 1 and compare_digest(
+            supplied_secret[0].encode('latin-1'), self.proxy_secret,
+        )
+        ip = client_ip(request, render=self.render, trusted_proxy=trusted_proxy)
+        frontend_hosts = request.headers.getlist('x-kl-st-frontend-host') if ip is not None else []
+        origin = f'https://{frontend_hosts[0]}' if len(frontend_hosts) == 1 else None
         supplied_origin = request.headers.getlist('origin')
         missing_write_origin = not supplied_origin and request.method not in {'GET', 'HEAD'}
-        if (ip is None or origin not in self.origins or missing_write_origin
+        if (ip is None or len(request.headers.getlist('host')) != 1
+                or origin not in self.origins or missing_write_origin
                 or (supplied_origin and supplied_origin != [origin])
                 or request.headers.getlist('sec-fetch-site') not in ([], ['same-origin'])):
             return JSONResponse({'detail': 'ERP requires an allowed HTTPS origin.'}, status_code=403,

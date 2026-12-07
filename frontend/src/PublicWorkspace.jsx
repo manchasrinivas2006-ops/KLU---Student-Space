@@ -34,7 +34,7 @@ function ManualRecords({ onOpen }) {
 }
 const state = (available) => ({ state: available ? 'ready' : 'idle', error: '' });
 
-export function PublicWorkspace() {
+export function PublicWorkspace({ integrationMessage = '' }) {
   const [snapshot, setSnapshot] = useState(null);
   const [error, setError] = useState('');
   const [raw, setRaw] = useState('');
@@ -85,6 +85,7 @@ export function PublicWorkspace() {
     <section className="sign-in" aria-labelledby="student-sign-in">
       <h2 id="student-sign-in">Student sign-in</h2>
       <p className="session">Enter your university credentials on the official ERP website.</p>
+      {integrationMessage && <p role="status" className="session">{integrationMessage}</p>}
       <a className="login-submit" href={erpSignIn} target="_blank" rel="noopener noreferrer">Sign in to official ERP</a>
       <p className="session">To open the KLU ST dashboard, import a records file from the local app or enter your records. Imported data stays in this tab and clears on refresh.</p>
       <div className="records-actions">
