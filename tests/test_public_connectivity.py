@@ -8,7 +8,7 @@ import httpx
 from backend.__main__ import create_app_from_environment
 
 
-RENDER_HOST = 'klu-student-space.onrender.com'
+RENDER_HOST = 'klu-student-space-a21l.onrender.com'
 FRONTEND_ORIGIN = 'https://students.example'
 RENDER_ENV = {
     'RENDER': 'true',

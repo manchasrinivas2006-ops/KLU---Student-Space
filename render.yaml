@@ -25,6 +25,6 @@ services:
       - key: PLAYWRIGHT_BROWSERS_PATH
         value: "0"
       - key: KL_ST_ERP_ALLOWED_ORIGINS
-        sync: false
+        value: "https://klu-st-flow.vercel.app"
       - key: KL_ST_WORKER_PROXY_SECRET
         sync: false

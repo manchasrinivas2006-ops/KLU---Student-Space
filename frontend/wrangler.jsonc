@@ -3,7 +3,6 @@
   "main": "./worker.mjs",
   "compatibility_date": "2026-12-06",
   "vars": {
-    "FRONTEND_ORIGIN": "https://klu-student-space.manchasrinivas2006.workers.dev",
     "BACKEND_ORIGIN": "https://klu-student-space-a21l.onrender.com"
   },
   "assets": {

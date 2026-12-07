@@ -165,7 +165,7 @@ Set these values in the Render service environment after obtaining university au
 
 ```dotenv
 KL_ST_ENABLE_ERP_PROVIDER=1
-KL_ST_ERP_ALLOWED_ORIGINS=https://<your-assigned-vercel-domain>
+KL_ST_ERP_ALLOWED_ORIGINS=https://klu-st-flow.vercel.app
 KL_ST_WORKER_PROXY_SECRET=<same secret configured in Vercel>
 KL_ERP_APPROVED_ADAPTER_FACTORY=backend.klu_provider:create_provider
 KL_ERP_APPROVED_LOGIN_ORIGIN=https://newerp.kluniversity.in
@@ -173,16 +173,28 @@ KL_ERP_APPROVED_SUBMIT_URL=https://newerp.kluniversity.in/index.php?r=site%2Flog
 PLAYWRIGHT_BROWSERS_PATH=0
 ```
 
-Save and rebuild before the next start. `KL_ST_ERP_ALLOWED_ORIGINS` must include `https://` followed by the hostname set in Vercel's `KL_ST_FRONTEND_HOST`. For multiple authorized Vercel deployments, add each configured hostname as an exact HTTPS origin in the comma-separated list. Each entry must have no wildcard, path, or trailing slash. If the opt-in or provider configuration is absent or invalid, the app reports `provider configured: no` and serves the official ERP link and import screen. Changing the flag to `0` and redeploying ends active hosted sessions.
+Save and rebuild before the next start. `KL_ST_ERP_ALLOWED_ORIGINS` must include `https://` followed by the hostname set in Vercel's `KL_ST_FRONTEND_HOST`. For multiple authorized Vercel deployments, add each configured hostname as an exact HTTPS origin in the comma-separated list. Edit the list in `render.yaml` when Render manages the service through the Blueprint. Each entry must have no wildcard, path, or trailing slash. If the opt-in or provider configuration is absent or invalid, the app reports `provider configured: no` and serves the official ERP link and import screen. Changing the flag to `0` and redeploying ends active hosted sessions.
 
 The opt-in uses one worker and allows one active hosted ERP session at a time to bound Chromium memory on the free Render plan. Chromium is shared across sign-ins. Each student receives a fresh isolated context, which closes on logout or expiry. Render checks the shared secret and private HTTPS ingress before trusting Vercel's `X-Vercel-Forwarded-For` client address and configured `X-KL-ST-Frontend-Host`. Render checks that hostname against its allowlist. Guarded API requests require `X-KL-ERP-Local: 1`. Any browser `Origin` must match the configured hostname's HTTPS origin. Writes require it. Rate limits allow 20 CAPTCHA-related requests per IP per minute across connect, image and refresh, and five login requests per IP per minute. A limit returns `429` with `Retry-After`. Rate counters and sessions reset on restart.
 
 ### Deploy the Vercel frontend
 
-1. Import this repository as a Vercel project and set **Root Directory** to `frontend`. Vercel reads `vercel.ts` from that directory during deployment. The file selects Vite, runs `npm run build`, and publishes `dist`. Its `/api` route rewrites `/api` and `/api/*` to `https://klu-student-space-a21l.onrender.com` with the original path. Top-level rewrites serve known prerendered pages, including `/app`, `/tools`, and `/guides`. Vercel serves the generated `404.html` for unknown pages. The Cloudflare Worker and Wrangler files are legacy deployment files and are unused by Vercel. [Vercel project configuration](https://vercel.com/docs/project-configuration/vercel-ts) · [Vercel custom error pages](https://vercel.com/docs/custom-error-pages)
-2. Set `VITE_PUBLIC_SITE_URL` to the production frontend's exact HTTPS origin in Vercel's **Environment Variables**. This public value supplies canonical URLs and the sitemap. For the authorized ERP relay, set `KL_ST_FRONTEND_HOST` as a Vercel **Config** variable in the deployment environment. Use one exact hostname, such as `students.example`, with no scheme, port, path, or wildcard. Add `BACKEND_PROXY_SECRET` as a Vercel **Secret** in the same environment. Use the value configured as `KL_ST_WORKER_PROXY_SECRET` in Render. Keep the secret out of Git, `VITE_*` variables, `.env.production`, and command arguments. [Vercel environment variables](https://vercel.com/docs/environment-variables) · [Vercel Secret type](https://vercel.com/changelog/environment-variables-now-use-config-and-secret-types)
+1. In the Vercel project `klu-st-flow`, set **Root Directory** to `frontend`. Vercel reads `vercel.ts` from that directory during deployment. The file selects Vite, runs `npm run build`, and publishes `dist`. Its `/api` route rewrites `/api` and `/api/*` to the Render service at `https://klu-student-space-a21l.onrender.com` with the original path. Top-level rewrites serve known prerendered pages, including `/app`, `/tools`, and `/guides`. Vercel serves the generated `404.html` for unknown pages. [Vercel project configuration](https://vercel.com/docs/project-configuration/vercel-ts) · [Vercel custom error pages](https://vercel.com/docs/custom-error-pages)
+2. In the Vercel **Production** environment, set `VITE_PUBLIC_SITE_URL=https://klu-st-flow.vercel.app` for canonical URLs and the sitemap. For the authorized ERP relay, set `KL_ST_FRONTEND_HOST=klu-st-flow.vercel.app` and set `BACKEND_PROXY_SECRET` as a Vercel **Secret** with the same value as Render's `KL_ST_WORKER_PROXY_SECRET`. The frontend host has no scheme, port, path, or wildcard. On Render, use `KL_ST_ERP_ALLOWED_ORIGINS=https://klu-st-flow.vercel.app`. Keep the proxy secret out of Git, `VITE_*` variables, `.env.production`, and command arguments. [Vercel environment variables](https://vercel.com/docs/environment-variables) · [Vercel Secret type](https://vercel.com/changelog/environment-variables-now-use-config-and-secret-types)
 3. Deploy the updated backend on Render and create a Vercel Preview for the frontend. The request transforms overwrite `X-KL-ST-Proxy-Secret` and `X-KL-ST-Frontend-Host` from project environment variables. A response transform sets `Cache-Control: no-store, private` on proxied API responses, including upstream errors. Top-level `headers` disable API rewrite caching and set `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, and the CSP on the workspace URLs. Use the configured hostname for ERP sign-in. Each deployment uses its own configured hostname for the browser-origin check. Changing a project environment variable requires a new deployment. [Vercel request and response transforms](https://vercel.com/docs/project-configuration/vercel-ts) · [Vercel external rewrite caching](https://vercel.com/changelog/vercels-cdn-now-respects-cache-control-headers-from-external-origins-by-default)
 4. Check that the Preview deployment is **Ready** in Vercel, then run the probes below. Confirm `/api/health` and `/api/status` include `Cache-Control: no-store`. Refresh `/app` and `/app/` and confirm they return the workspace with its CSP, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`. Check that `/guides` refreshes and an unknown page returns the custom 404. Use `vercel curl` for a protected Preview. [Vercel CLI request checks](https://vercel.com/docs/cli/curl)
+
+From the repository root on a filesystem that supports symlinks, link to the project and validate with its Production settings. On Windows, use a WSL Linux filesystem or enable Developer Mode. Keep the pulled `.vercel/` files local and avoid printing their contents. These commands create a local build. [Vercel CLI pull](https://vercel.com/docs/cli/pull) · [Vercel CLI build](https://vercel.com/docs/cli/build)
+
+```sh
+npx vercel link --yes --project klu-st-flow
+npx vercel pull --yes --environment=production
+npx vercel build --prod
+```
+
+Keep the top-level response header keys and values in `vercel.ts` as non-empty string literals. `headers[1].headers[2]` is the workspace's `Content-Security-Policy` header. Inlining the policy lets schema validation read it directly. `npm --prefix frontend test` compiles the config for Production and Preview with only deployment flags and checks the header and routing properties.
+
+Use university-authorized sessions and real student-provided records for live verification. Keep secrets out of Git and keep passwords, cookies, CAPTCHA images and answers, and MFA codes out of logs. Students complete their own CAPTCHA in the browser.
 
 The hosted relay receives the student password, CAPTCHA answer and any MFA code for submission to the university. It does not persist or log them. The browser receives `__Host-kl_erp_session` at the Vercel URL through the rewrite, with `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, and no `Domain` attribute. It sends the cookie on subsequent same-origin `/api` requests. Logout clears it with the same attributes. The server keeps only its digest in the session table. The university's session cookies exist only in the temporary HTTP client and isolated Playwright context. On the enabled build, the Chromium launch check verifies that the native runtime has the required shared libraries. If it fails on Render, keep the opt-in off until the browser runtime is available. [Playwright browser dependencies](https://playwright.dev/python/docs/browsers#install-system-dependencies)
 
@@ -191,7 +203,7 @@ The hosted relay receives the student password, CAPTCHA answer and any MFA code 
 Run these no-cookie probes against the Vercel frontend. They leave the university ERP untouched.
 
 ```sh
-base=https://your-assigned-vercel-domain.vercel.app
+base=https://klu-st-flow.vercel.app
 curl -sS -o /dev/null -w '/api/health %{http_code}\n' "$base/api/health"
 curl -sS -o /dev/null -w '/api/status %{http_code}\n' -H 'X-KL-ERP-Local: 1' "$base/api/status"
 curl -sS -o /dev/null -w '/api/captcha %{http_code}\n' -H 'X-KL-ERP-Local: 1' "$base/api/captcha"
@@ -208,14 +220,14 @@ After the existing **Connect** flow creates a valid challenge, the image request
 ### Verify the Render build locally
 
 ```powershell
-$env:VITE_PUBLIC_SITE_URL = 'https://klu-student-space.onrender.com'
+$env:VITE_PUBLIC_SITE_URL = 'https://klu-st-flow.vercel.app'
 npm.cmd --prefix frontend ci --include=dev
 npm.cmd --prefix frontend run build:render
 .\.venv\Scripts\python.exe -m pip install -r requirements-render.txt
 .\.venv\Scripts\python.exe -m backend.deployment
 ```
 
-Open `http://127.0.0.1:10000` to check the default flow. On Linux, use `npm` and `.venv/bin/python` and set the build variable with `export VITE_PUBLIC_SITE_URL=https://klu-student-space.onrender.com`. Check `/health` and `/api/health` for JSON, and open **Student Workspace** to verify the official ERP link and browser-only import. Verify that `/tools` opens after a refresh and `/sitemap.xml` uses the Render domain. On Render, resume the service first if it is suspended, deploy from the linked branch, and repeat these checks at the assigned HTTPS URL. [Search Console and sitemap setup](./SEO.md)
+Open `http://127.0.0.1:10000` to check the default flow. On Linux, use `npm` and `.venv/bin/python` and set the build variable with `export VITE_PUBLIC_SITE_URL=https://klu-st-flow.vercel.app`. Check `/health` and `/api/health` for JSON, and open **Student Workspace** to verify the official ERP link and browser-only import. Verify that `/tools` opens after a refresh and `/sitemap.xml` uses the production Vercel domain. On Render, resume the service first if it is suspended, deploy from the linked branch, and repeat these checks at the assigned HTTPS URL. [Search Console and sitemap setup](./SEO.md)
 
 ## Optional Google AdSense setup
 

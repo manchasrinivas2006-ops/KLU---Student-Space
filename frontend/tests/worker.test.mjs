@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from '../worker.mjs';
 
-const FRONTEND_ORIGIN = 'https://klu-student-space.manchasrinivas2006.workers.dev';
+const FRONTEND_ORIGIN = 'https://legacy-frontend.example';
 const BACKEND_ORIGIN = 'https://klu-student-space-a21l.onrender.com';
 const environment = {
   FRONTEND_ORIGIN,

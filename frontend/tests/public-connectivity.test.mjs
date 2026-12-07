@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
 import test from 'node:test';
+import { parseSync } from 'vite';
 import API from '../src/api-contract.json' with { type: 'json' };
 import { api, getPublicHealth } from '../src/api.mjs';
 import { PUBLIC_PATHS } from '../src/public-routes.mjs';
@@ -83,4 +88,59 @@ test('Vercel rewrites known pages and protects every workspace URL', () => {
   assert.deepEqual(config.rewrites, ['/app', ...PUBLIC_PATHS.filter((path) => path !== '/')].map((source) => ({
     source, destination: `${source}/index.html`,
   })));
+});
+
+test('Vercel compiles complete response headers and supported route properties in both environments', () => {
+  const source = readFileSync(new URL('../vercel.ts', import.meta.url), 'utf8');
+  const { errors, program } = parseSync('vercel.ts', source);
+  assert.deepEqual(errors, []);
+  const declaration = program.body.find(({ type }) => type === 'ExportNamedDeclaration').declaration;
+  const configObject = declaration.declarations.find(({ id }) => id.name === 'config').init;
+  const headerRules = configObject.properties.find(({ key }) => key.name === 'headers').value.elements;
+  for (const { properties } of headerRules) {
+    const entries = properties.find(({ key }) => key.name === 'headers').value.elements;
+    for (const entry of entries) {
+      for (const field of ['key', 'value']) {
+        const value = entry.properties.find(({ key }) => key.name === field)?.value;
+        assert.ok(
+          value?.type === 'Literal' && typeof value.value === 'string' && value.value.trim(),
+          `Header ${field} must be a non-empty string literal`,
+        );
+      }
+    }
+  }
+
+  const require = createRequire(import.meta.url);
+  const compiler = resolve(dirname(require.resolve('@vercel/config/v1')), '..', 'cli.js');
+
+  for (const environment of ['production', 'preview']) {
+    const result = spawnSync(process.execPath, [compiler, 'compile'], {
+      cwd: new URL('..', import.meta.url),
+      env: { NODE_ENV: 'production', VERCEL: '1', VERCEL_ENV: environment, VERCEL_TARGET_ENV: environment },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, `Vercel config compilation failed for ${environment}`);
+    const { config: compiled } = JSON.parse(result.stdout);
+
+    assert.equal(compiled.headers.length, 2, environment);
+    for (const rule of compiled.headers) {
+      assert.deepEqual(Object.keys(rule).sort(), ['headers', 'source'], environment);
+      assert.ok(rule.headers.length > 0, environment);
+      for (const header of rule.headers) {
+        assert.deepEqual(Object.keys(header).sort(), ['key', 'value'], environment);
+        assert.ok(typeof header.key === 'string' && header.key.trim(), environment);
+        assert.ok(typeof header.value === 'string' && header.value.trim(), environment);
+      }
+    }
+    assert.equal(compiled.headers[1].headers[2].key, 'Content-Security-Policy', environment);
+    assert.match(compiled.headers[1].headers[2].value, /form-action 'none'/, environment);
+    assert.equal(compiled.rewrites.length, config.rewrites.length, environment);
+    for (const rule of compiled.rewrites) {
+      assert.deepEqual(Object.keys(rule).sort(), ['destination', 'source'], environment);
+    }
+    assert.equal(compiled.routes.length, 1, environment);
+    for (const route of compiled.routes) {
+      assert.deepEqual(Object.keys(route).sort(), ['dest', 'src', 'transforms'], environment);
+    }
+  }
 });
